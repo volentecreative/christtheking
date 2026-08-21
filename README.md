@@ -302,12 +302,42 @@ the split is unambiguous — but it's still a guess about length, not content.
 Change `sermonMinSeconds` in `credentials.json` if that ever drifts, and fix
 individual mistakes in the Designer — the sync won't overwrite you.
 
-### The breadcrumb's series link
+### The breadcrumb's filter links
 
-The series half of the breadcrumb works the same way but lives on the **Media
-Series** collection, in a **Filter URL** field, one row per series. It filters
-on the series *slug* (`/media?series_equal=1-timothy`) precisely because slugs
-never contain spaces. A new series needs that field filled in by hand.
+Both filter crumbs on a media item — the Type and the Series — link back to the
+media listing filtered to themselves, and neither needs a CMS field to do it.
+
+Each crumb's label is bound to a CMS field (Media > Type, Media > Series > Name)
+and carries `data-crumb-filter="type"` / `data-crumb-filter="series"`. A small
+embed sitting just after the breadcrumb builds each href from the label it finds:
+
+```js
+document.querySelectorAll('[data-crumb-filter]').forEach(function (crumb) {
+  var field = crumb.getAttribute('data-crumb-filter');
+  var value = (crumb.textContent || '').trim();
+  crumb.href = value ? '/media?' + field + '_equal=' + encodeURIComponent(value) : '/media';
+});
+```
+
+So adding a Type option or a Media Series is the whole job — the crumb links
+correctly with no per-item filter URL and no conditional visibility. Each link's
+static href is `/media`, so a failure to run lands on the unfiltered listing
+rather than the wrong filter.
+
+Three things make this the shape it is:
+
+- **Webflow can't concatenate a query string**, and Type is an Option field,
+  which can't be bound to a link at all. This is the one job on the page the
+  style panel genuinely cannot do.
+- **The values are the human-readable ones** — `Congregational Worship`, not
+  `congregational-worship` — because that's what the listing's filter matches
+  on, and it means the filter chip reads properly. `encodeURIComponent` covers
+  the spaces; a Webflow **Link** field could not, which is what the old
+  slug-based `Filter URL` field was working around. That field is gone.
+- **Finsweet applies `?<field>_equal=` even when the filter dropdown has no
+  checkbox for that value** (verified against the live listing), so a new Type
+  links correctly the moment you add it. You'd still add a checkbox for people
+  browsing rather than arriving by breadcrumb.
 
 ---
 
