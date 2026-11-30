@@ -355,3 +355,34 @@ each FAQ row on one click and they cancel out: the rows open and will not
 close. That is what happened on Sundays. If it reappears, remove it again
 rather than reaching for the accordion CSS; deleting the registered script
 outright is the only way to make it unrepeatable, and that is irreversible.
+
+## Leadership page: team groups from the CMS (proposed, not built)
+
+Today `/about/leadership` has two hand-built sections, Pastors and Deacons, each
+a Collection List of Team Members filtered by the **Category** option field,
+with the jump tabs (`.sticky-menu-list.is-tabs`) typed in by hand. A new kind of
+leader ("Staff") would need a third section and tab built in the Designer.
+
+Goal: adding a team in the CMS adds its tab and section, and membership is
+edited on the person (Andy Naselli → Team: Pastors), not on the team.
+
+- **Teams collection** (new): Name, Slug, Intro (rich text), Sort order. Seed
+  Pastors and Deacons with the intros currently typed on the page.
+- **Team Members**: add a single **Team** reference field; fill it for the
+  current six; delete the old Category option once nothing reads it.
+- **Page**: one Collection List of Teams (sort order) drives both the tabs and
+  the section headings/intros. Each section's DOM id binds to the team slug.
+  Webflow can't build a `#slug` href from a field, so each tab carries the slug
+  and the page footer script sets the href.
+- **Members inside their team's section** — two routes:
+  1. *Native*: a nested list of Team Members filtered to "Team = current team".
+     Webflow's nested lists have historically needed a multi-reference on the
+     **parent** (the team picks its members), which is the editing direction we
+     don't want; test on a draft page whether a reverse-reference filter is
+     supported now before building.
+  2. *Fallback*: one flat list of all members (`leadership-card` component,
+     sorted), each card tagged with its team slug; a few lines in the
+     leadership page footer script move each card into its team's grid on load.
+
+The jump-tab script already reads whatever `a[href*="#"]` links are in
+`.sticky-menu` and owns their active state, so it needs no other change.
