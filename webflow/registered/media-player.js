@@ -83,6 +83,8 @@
   var RATES = [1, 1.25, 1.5, 1.75, 2, 0.75];
   var PREF_KEY = 'ctk-player:prefs';
   var POS_KEY = 'ctk-player:positions';
+  var LAST_KEY = 'ctk-player:last';          // the item you were last on, enough to bring its bar back after a reload
+  var REVIVE_MAX_AGE = 7 * 24 * 3600 * 1000; // …for a week
   var FLOAT_OUT = 0.25, FLOAT_IN = 0.6;   // stage visibility that floats / restores
   var MIN_RESUME = 15, END_SLACK = 30;     // resume only between these from either end
   var SWITCH_TIMEOUT = 8000;
@@ -100,6 +102,7 @@
     dismissed: false,
     rate: 1,
     offset: 0,
+    reviveAt: null,          // a bar brought back after a reload: the place to seek to once the audio's metadata is in
     pending: null,           // mode being switched to, while the handoff completes
     lastTime: 0,
     ratio: 1,                // how much of the stage is on screen
@@ -509,6 +512,14 @@
     var keys = Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; });
     if (keys.length > 50) keys.slice(50).forEach(function (k) { delete all[k]; });
     store(POS_KEY, all);
+    // Positions are per sermon page; this one is "where was I" for any page, so a
+    // reload anywhere on the site can bring the bar back (see revive()).
+    store(LAST_KEY, {
+      slug: S.slug, href: S.href, mode: S.mode, t: Math.floor(api.getTime()), at: now,
+      title: title, artist: artist, videoId: videoId, audioUrl: audioUrl,
+      offset: S.offset, audioDuration: api.getDuration() || audioDuration || 0,
+      done: S.status === 'ended' || S.dismissed   // finished, or closed on purpose: stay gone
+    });
   }
   function savePrefs() { store(PREF_KEY, { mode: S.mode, rate: S.rate, handoff: S.handoff }); }
   function resumePoint() {
@@ -645,7 +656,13 @@
       emit(audio.ended ? 'ended' : 'pause');
     });
     audio.addEventListener('waiting', function () { if (S.mode === 'listen' && S.userStarted) setStatus('loading'); });
-    audio.addEventListener('loadedmetadata', function () { audioDuration = audio.duration || audioDuration; paint(); });
+    audio.addEventListener('loadedmetadata', function () {
+      audioDuration = audio.duration || audioDuration;
+      // A bar brought back after a reload: some browsers drop a currentTime set
+      // before the file's metadata is in, so set it again now.
+      if (S.reviveAt !== null) { audio.currentTime = S.reviveAt + S.offset; S.reviveAt = null; }
+      paint();
+    });
     audio.addEventListener('ratechange', function () {
       if (S.mode === 'listen' && RATES.indexOf(audio.playbackRate) !== -1 && audio.playbackRate !== S.rate) {
         S.rate = audio.playbackRate; savePrefs(); paint();
@@ -689,6 +706,8 @@
     emit('error', { source: 'audio' });
   }
   function audioTime() {
+    // Until the metadata is in, a revived bar's own place beats whatever currentTime reads back.
+    if (audio && S.reviveAt !== null && audio.readyState < 1) return S.reviveAt;
     return audio ? Math.max(0, audio.currentTime - S.offset) : S.lastTime;
   }
   function session() {
@@ -984,6 +1003,7 @@
       s = Math.max(0, Number(s) || 0);
       if (S.mode === 'listen' && audioUrl) {
         ensureAudio();
+        S.reviveAt = null;
         audio.currentTime = s + S.offset;
         if (opts.play) api.play();
       } else if (yt && ytReady) {
@@ -1158,6 +1178,7 @@
     S.href = location.pathname + location.search;
     S.mode = 'watch'; S.status = 'idle'; S.userStarted = false; S.dismissed = false; S.pending = null; S.lastTime = 0; S.sheet = false;
     S.autoPaused = false; S.autoLeave = false; S.playOnInline = false; S.unlocked = false; S.unlocking = false;
+    S.reviveAt = null;
     resumed = false; scrubbing = null;
     var prefs = load(PREF_KEY) || {};
     if (RATES.indexOf(prefs.rate) !== -1) S.rate = prefs.rate;
@@ -1400,11 +1421,7 @@
     for (var i = 0; i < m.length; i++) m[i].parentNode.removeChild(m[i]);
   }
 
-  function init() {
-    if (booted) return true;
-    dropMockups();
-    var el = $('[data-player="stage"]') || $('[data-youtube-id]') || $('.video-embed[data-video]');
-    if (!el) return false;
+  function boot() {
     booted = true;
     css();
     build();
@@ -1412,6 +1429,67 @@
     watchVisibility();
     nav.start();
     w.addEventListener('pagehide', function () { savePosition(true); });
+  }
+
+  /* ---------- a reload does not lose your place ----------
+     A reload ends playback — no browser lets a page start sound by itself — but
+     it need not end the listening. Where the page has no sermon on it, the item
+     last played comes back as a paused bar at the place you left, floating as
+     usual: one tap on play carries on, the title goes back to the sermon page.
+     Audio only: with no stage on the page there is nowhere to show the video.
+     Not brought back: an item that was closed, one that finished, one within
+     the first or last seconds (the same limits as resuming), or one older than
+     a week. On a sermon page the normal flow applies: it resumes from the saved
+     position when you press play. */
+  function revive() {
+    var last = load(LAST_KEY);
+    if (!last || last.done || !last.audioUrl) return false;
+    if (!(Date.now() - last.at < REVIVE_MAX_AGE)) return false;
+    if (!(last.t > MIN_RESUME)) return false;
+    if (last.audioDuration && last.t > last.audioDuration - END_SLACK) return false;
+
+    boot();
+    videoId = last.videoId || null;
+    audioUrl = last.audioUrl;
+    S.offset = Number(last.offset) || 0;
+    audioDuration = Number(last.audioDuration) || 0;
+    api.hasVideo = !!videoId; api.hasAudio = true;
+    S.slug = last.slug || S.slug;
+    S.href = last.href || '/media';
+    title = last.title || 'Sermon';
+    artist = last.artist || '';
+    artwork = videoId ? 'https://i.ytimg.com/vi/' + encodeURIComponent(videoId) + '/hqdefault.jpg' : null;
+    els.title.textContent = title;
+    var prefs = load(PREF_KEY) || {};
+    if (RATES.indexOf(prefs.rate) !== -1) S.rate = prefs.rate;
+    if (prefs.handoff === false) S.handoff = false;
+    root.setAttribute('data-has-video', String(!!videoId));
+    root.setAttribute('data-has-audio', 'true');
+
+    S.mode = 'listen';
+    S.userStarted = true;       // the bar is for something already started
+    S.dismissed = false;
+    S.lastTime = last.t;
+    S.reviveAt = last.t;
+    resumed = true;             // the place is already applied; do not say "Resumed" again
+    ensureAudio();
+    audio.currentTime = last.t + S.offset;
+    api.ready = true;
+    attachStage(null);          // no stage on this page: the bar floats
+    setStatus('paused');
+    paint();
+    say('Tap play to continue from ' + fmt(last.t));
+    emit('ready');
+    return true;
+  }
+
+  function init() {
+    if (booted) return true;
+    dropMockups();
+    var el = $('[data-player="stage"]') || $('[data-youtube-id]') || $('.video-embed[data-video]');
+    // No sermon here: bring back the last item, once the page is parsed enough to be sure there is no stage.
+    if (!el) return d.readyState === 'loading' ? false : revive();
+    boot();
     mount(el);
     return true;
   }
