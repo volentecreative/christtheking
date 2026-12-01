@@ -633,11 +633,13 @@
       }
       setStatus('playing');
       session();
+      announce('playing');
       emit('play');
     });
     audio.addEventListener('pause', function () {
       if (S.unlocking) { S.unlocking = false; S.unlocked = true; audio.muted = false; logHandoff('unlocked'); return; }
       if (S.mode !== 'listen' || S.pending) return;
+      announce('paused');
       setStatus(audio.ended ? 'ended' : 'paused');
       savePosition(true);
       emit(audio.ended ? 'ended' : 'pause');
@@ -710,6 +712,28 @@
       };
       for (var k in handlers) { try { ms.setActionHandler(k, handlers[k]); } catch (e) { /* unsupported action */ } }
     } catch (e) { /* no media session */ }
+  }
+  /* Tell the OS what the audio is doing, explicitly. A switch from video starts
+     the audio muted (no echo during the overlap) and unmutes it on 'playing'.
+     iOS registers its Now Playing entry at play-start, while the element is
+     still silent, and nothing afterwards says "playing, at this position" —
+     so the lock screen showed paused at 0:00 until the first manual
+     pause/play. playbackState and the position are sent now, and again once
+     iOS has had a moment to take the unmute. */
+  var announceTimer = 0;
+  function announce(state) {
+    if (!('mediaSession' in navigator)) return;
+    clearTimeout(announceTimer);
+    var apply = function () {
+      try { navigator.mediaSession.playbackState = state; } catch (e) { /* unsupported */ }
+      positionState();
+    };
+    apply();
+    if (state === 'playing') {
+      announceTimer = setTimeout(function () {
+        if (audio && !audio.paused && S.mode === 'listen') { session(); apply(); }
+      }, 300);
+    }
   }
   function positionState() {
     if (!audio || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
@@ -1019,6 +1043,7 @@
           setStatus('loading');
           if (yt && ytReady && yt.mute) yt.mute(); // no echo during the overlap
           audio.muted = true;                       // and no stray second of audio before the seek lands
+          session();                                // metadata and handlers are in place before iOS looks
           var p = audio.play();
           if (p && p.catch) p.catch(function () { audioFailed('Audio did not start'); });
           switchTimer = setTimeout(function () { if (S.pending === 'listen') audioFailed('Audio did not start'); }, SWITCH_TIMEOUT);
