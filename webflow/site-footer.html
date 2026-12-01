@@ -141,6 +141,7 @@
     transition: grid-template-rows 240ms cubic-bezier(.22, 1, .36, 1),
                 padding 240ms cubic-bezier(.22, 1, .36, 1),
                 border-width 240ms cubic-bezier(.22, 1, .36, 1),
+                box-shadow 240ms cubic-bezier(.22, 1, .36, 1),
                 display 240ms allow-discrete;
   }
 
@@ -150,6 +151,17 @@
     padding-bottom: 0;
     border-top-width: 0;
     border-bottom-width: 0;
+    /* The list stays rendered for the whole 240ms slide-out, wearing its
+       closed-state style from the Designer — which is the desktop dropdown's
+       (floating box, side borders, shadow). The desktop hold script is
+       desktop-only, so nothing stopped that showing for a few frames as an
+       outline. In the mobile panel the closed list is just a collapsing row. */
+    position: static;
+    border-left-width: 0;
+    border-right-width: 0;
+    box-shadow: none;
+    outline: 0;
+    transform: none;
   }
 
   .nav_dropdown-list.w-dropdown-list.w--open {
@@ -167,6 +179,9 @@
       padding-bottom: 0;
       border-top-width: 0;
       border-bottom-width: 0;
+      border-left-width: 0;
+      border-right-width: 0;
+      box-shadow: none;
     }
   }
 
