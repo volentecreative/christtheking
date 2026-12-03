@@ -31,9 +31,22 @@
  *   connect_form_error    { form }
  *   give_click *          { location, destination }
  *   contact_click         { method: email|phone, location }
- *   media_play            { mode: watch|listen }  first play on a sermon page
+ *   Every media_* event also carries the sermon actually playing (read from
+ *   the page's JSON-LD when it was mounted, not from whatever page is open):
+ *     media_title, media_series, media_speaker, media_type (Sermon|Exhortation…), media_date
+ *   media_play            { mode: watch|listen }  first play of each sermon
+ *   media_progress        { mode, percent }       position reached: 10 / 25 / 50 / 75 / 90
+ *   media_complete *      { mode }                reached 95%, or the player reported it ended
+ *   media_engaged         { mode, minutes }       minutes actually played: 1 / 5 / 10 / 20 / 30 / 45 / 60
+ *                                                 (play time, so seeking ahead doesn't count)
  *   media_mode            { mode }                Listen/Watch switch
  *   page_view             (sent for the media player's in-place navigation, which GA cannot see)
+ *   livestream_status     { state: live|offline } what /livestream showed once it resolved (and later going live)
+ *   livestream_watch      { minutes }             minutes with the live stream on screen: 1 / 5 / 15 / 30 / 60
+ *   livestream_open_youtube                       "Watch on YouTube" taps
+ *   external_click        { platform, location }  apple_podcasts / spotify / youtube / sing_your_part
+ *   form_success          { form }                any Webflow form other than Connect succeeded (form name only),
+ *                                                 e.g. "Livestream Problem"
  *   (Prefixed connect_ so they never mix with GA's own Enhanced Measurement
  *   form_start / form_submit, which fire for every form.)
  *   Outbound links, scroll, file downloads and site search come from GA4
@@ -104,6 +117,14 @@
       send('contact_click', { method: 'email', location: loc });
     } else if (/^tel:/i.test(href)) {
       send('contact_click', { method: 'phone', location: loc });
+    } else if (a.closest('.livestream-live-only') || /^https?:\/\/livestream\.christtheking\.build/.test(href)) {
+      send('livestream_open_youtube', { location: loc });
+    } else {
+      var platform = /podcasts\.apple\.com/.test(href) ? 'apple_podcasts'
+        : /open\.spotify\.com/.test(href) ? 'spotify'
+        : /(youtube\.com|youtu\.be)/.test(href) ? 'youtube'
+        : /singyourpart\.app/.test(href) ? 'sing_your_part' : '';
+      if (platform) send('external_click', { platform: platform, location: loc });
     }
   }, true);
 
@@ -155,22 +176,154 @@
     if (wrap && w.MutationObserver) new MutationObserver(check).observe(wrap, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
   }
 
-  /* ---------- sermon player (window.ctkPlayer emits on document) ---------- */
-  var played = false;
+  /* ---------- other Webflow forms: success only, by form name ---------- */
+  function otherForms() {
+    Array.prototype.forEach.call(d.querySelectorAll('.w-form'), function (wrap) {
+      var form = wrap.querySelector('form');
+      if (!form || form.id === 'connect-form' || wrap.__ctkTracked || !w.MutationObserver) return;
+      var okEl = wrap.querySelector('.w-form-done');
+      if (!okEl) return;
+      wrap.__ctkTracked = true;
+      var name = (form.getAttribute('data-name') || form.getAttribute('name') || form.id || 'form').slice(0, 60);
+      var sent = false;
+      new MutationObserver(function () {
+        if (!sent && getComputedStyle(okEl).display !== 'none') { sent = true; send('form_success', { form: name }); }
+      }).observe(wrap, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+    });
+  }
+
+  /* ---------- sermon player (window.ctkPlayer emits on document) ----------
+     While listening, the player keeps one sermon in the bar as the visitor moves
+     around the site, and another sermon's page waits in "standby" until played.
+     So the sermon is read from the page only when the page's own sermon is the
+     one playing (no standby stage), and kept until a different one plays. */
+  var item = null, ticker = null, lastTick = 0;
+  var PCTS = [10, 25, 50, 75, 90], MINS = [1, 5, 10, 20, 30, 45, 60];
+
+  function pageMedia() {
+    var lds = d.querySelectorAll('script[type="application/ld+json"]');
+    for (var i = 0; i < lds.length; i++) {
+      var data; try { data = JSON.parse(lds[i].textContent); } catch (e) { continue; }
+      var nodes = (data && data['@graph']) || [data];
+      for (var j = 0; j < nodes.length; j++) {
+        var n = nodes[j];
+        if (!n || (n['@type'] !== 'VideoObject' && n['@type'] !== 'AudioObject')) continue;
+        var path = String(n.url || '').replace(/^https?:\/\/[^/]+/, '').replace(/\/+$/, '');
+        if (path && path !== location.pathname.replace(/\/+$/, '')) continue; // JSON-LD of another page
+        return {
+          key: path || location.pathname,
+          params: {
+            media_title: String(n.name || d.title).slice(0, 100),
+            media_series: String((n.isPartOf && n.isPartOf.name) || '(none)').slice(0, 100),
+            media_speaker: String((n.creator && n.creator.name) || '(unknown)').slice(0, 100),
+            media_type: String(n.genre || '(unknown)').slice(0, 40),
+            media_date: String(n.uploadDate || '').slice(0, 10)
+          }
+        };
+      }
+    }
+    return null;
+  }
+  function withMedia(params, m) {
+    var src = m || item, out = {};
+    for (var k in params) out[k] = params[k];
+    if (src) for (var p in src.params) out[p] = src.params[p];
+    return out;
+  }
+  function modeOf(e) { return (e && e.detail && e.detail.mode) || (w.ctkPlayer && w.ctkPlayer.getMode && w.ctkPlayer.getMode()) || 'watch'; }
+
+  function tick() {
+    var now = Date.now(), dt = Math.min((now - lastTick) / 1000, 3);
+    lastTick = now;
+    var P = w.ctkPlayer;
+    if (!item || !P || !P.isPlaying || !P.isPlaying()) return;
+    var mode = P.getMode();
+    item.secs += dt;
+    while (item.mins < MINS.length && item.secs >= MINS[item.mins] * 60) {
+      send('media_engaged', withMedia({ mode: mode, minutes: MINS[item.mins] }));
+      item.mins++;
+    }
+    var t = P.getTime(), dur = P.getDuration();
+    if (!(dur > 60) || !(t >= 0)) return;
+    var pct = t / dur * 100;
+    while (item.pct < PCTS.length && pct >= PCTS[item.pct]) {
+      send('media_progress', withMedia({ mode: mode, percent: PCTS[item.pct] }));
+      item.pct++;
+    }
+    if (pct >= 95) complete(mode);
+  }
+  function complete(mode) {
+    if (!item || item.complete) return;
+    item.complete = true;
+    send('media_complete', withMedia({ mode: mode }));
+  }
+
   d.addEventListener('ctk:player:play', function (e) {
-    if (played) return; played = true;
-    send('media_play', { mode: (e.detail && e.detail.mode) || 'watch' });
+    var m = d.querySelector('[data-player-mode="standby"]') ? null : pageMedia();
+    if (m && (!item || item.key !== m.key)) item = { key: m.key, params: m.params, played: false, secs: 0, mins: 0, pct: 0, complete: false };
+    if (!item) item = { key: location.pathname, params: { media_title: d.title.slice(0, 100) }, played: false, secs: 0, mins: 0, pct: 0, complete: false };
+    if (!item.played) { item.played = true; send('media_play', withMedia({ mode: modeOf(e) })); }
+    if (!ticker) { lastTick = Date.now(); ticker = setInterval(tick, 1000); }
   });
-  d.addEventListener('ctk:player:mode', function (e) { send('media_mode', { mode: (e.detail && e.detail.mode) || '' }); });
-  // In-place navigation while audio plays: GA never sees a page load, so report it.
-  d.addEventListener('ctk:player:navigate', function () {
-    played = false;
-    send('page_view', { page_location: location.href, page_title: d.title });
-    setTimeout(connectFunnel, 0);
+  d.addEventListener('ctk:player:pause', function () { tick(); });
+  d.addEventListener('ctk:player:ended', function (e) { complete(modeOf(e)); });
+  d.addEventListener('ctk:player:mode', function (e) {
+    var standby = d.querySelector('[data-player-mode="standby"]');
+    send('media_mode', withMedia({ mode: modeOf(e) }, standby ? item : (pageMedia() || item)));
   });
 
-  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', connectFunnel);
-  else connectFunnel();
+  /* ---------- /livestream: live or offline, and minutes watched ----------
+     Reads what livestreamresolver shows (player vs offline message); no hooks
+     into that script, and nothing about the visitor. */
+  var LIVE_MINS = [1, 5, 15, 30, 60];
+  function livestream() {
+    var iframe = d.getElementById('livestream-iframe');
+    var player = d.querySelector('.livestream-player');
+    var offline = d.querySelector('.livestream-offline');
+    if (!iframe || !player || !offline || iframe.__ctkTracked) return;
+    iframe.__ctkTracked = true;
+    var msg = offline.querySelector('.livestream-offline-content');
+    var last = null, watched = 0, next = 0, at = Date.now();
+    function state() {
+      if (/youtube\.com\/embed\//.test(iframe.src || '') && getComputedStyle(player).display !== 'none') return 'live';
+      if (getComputedStyle(offline).display !== 'none' && (!msg || getComputedStyle(msg).display !== 'none')) return 'offline';
+      return null;
+    }
+    function check() {
+      var s = state();
+      if (s && s !== last) { last = s; send('livestream_status', { state: s }); }
+    }
+    if (w.MutationObserver) {
+      var mo = new MutationObserver(check);
+      mo.observe(iframe, { attributes: true, attributeFilter: ['src'] });
+      mo.observe(player, { attributes: true, attributeFilter: ['style', 'class'] });
+      mo.observe(offline, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+    }
+    check();
+    var timer = setInterval(function () {
+      if (!d.contains(iframe)) { clearInterval(timer); return; } // left the page in place
+      var now = Date.now(), dt = Math.min((now - at) / 1000, 20);
+      at = now;
+      check();
+      if (last !== 'live' || d.hidden) return;
+      watched += dt;
+      while (next < LIVE_MINS.length && watched >= LIVE_MINS[next] * 60) {
+        send('livestream_watch', { minutes: LIVE_MINS[next] });
+        next++;
+      }
+    }, 10000);
+  }
+
+  function pageInit() { connectFunnel(); otherForms(); livestream(); }
+
+  // In-place navigation while audio plays: GA never sees a page load, so report it.
+  d.addEventListener('ctk:player:navigate', function () {
+    send('page_view', { page_location: location.href, page_title: d.title });
+    setTimeout(pageInit, 0);
+  });
+
+  if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', pageInit);
+  else pageInit();
 
   w.ctkAnalytics = { send: send };
 })();
