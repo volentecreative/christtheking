@@ -477,6 +477,8 @@
     transition: clip-path 240ms cubic-bezier(.4,0,.2,1), opacity 0s linear 240ms, display 240ms allow-discrete;
   }
   .navbar.is-shaped .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0); }
+  /* the open menu's toggle keeps the dropdown links' gold; its hover background is set in Webflow */
+  .navbar_dropdown-toggle.w--open { color: var(--_theme---accent-01); }
   @starting-style {
     .navbar.is-shaped:not(.has-panel) .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0 0 100% 0); }
   }
@@ -561,6 +563,93 @@
     if (!active) return;
     shape.classList.add('is-instant'); place(active);
     shape.getBoundingClientRect(); shape.classList.remove('is-instant');
+  });
+})();
+</script>
+
+
+<!-- Scrollbars: any [vci-scrollbar] scroller gets a quiet overlay bar on mouse and trackpad devices, after Fluid Functionalism's: a 4px thumb at 8% that widens to 6px and 12% on hover (16% while dragging), 2px off the edge, inside a 10px track flush with the edge so it is easy to grab. It fades in over 160ms and out over 120ms. Touch keeps the native bar. -->
+<style>
+@media (pointer: fine) {
+  [vci-scrollbar].has-scrollbar { scrollbar-width: none; }
+  [vci-scrollbar].has-scrollbar::-webkit-scrollbar { display: none; }
+}
+.scrollbar_track {
+  position: absolute; z-index: 2; width: 10px; opacity: 0; pointer-events: none;
+  transition: opacity 120ms ease-out 160ms;
+}
+.scrollbar_track.is-visible { opacity: 1; pointer-events: auto; transition: opacity 160ms ease-out; }
+.scrollbar_thumb {
+  position: absolute; top: 0; right: 2px; width: 4px; border-radius: 999px;
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  transition: width 160ms ease-out, background-color 160ms ease-out;
+}
+.scrollbar_track:hover .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor 12%, transparent); }
+.scrollbar_track.is-dragging .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor 16%, transparent); }
+@media (prefers-reduced-motion: reduce) { .scrollbar_track, .scrollbar_thumb { transition: none; } }
+</style>
+<script>
+(function () {
+  if (!matchMedia('(pointer: fine)').matches || !window.ResizeObserver) return;
+  document.querySelectorAll('[vci-scrollbar]').forEach(function (el) {
+    var host = el.parentElement;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    var track = document.createElement('div');
+    var thumb = document.createElement('div');
+    track.className = 'scrollbar_track';
+    thumb.className = 'scrollbar_thumb';
+    track.setAttribute('aria-hidden', 'true');
+    track.appendChild(thumb);
+    host.appendChild(track);
+    el.classList.add('has-scrollbar');
+    var frame = 0;
+
+    function update() {
+      frame = 0;
+      var h = el.clientHeight, max = el.scrollHeight - h;
+      var show = max > 1 && el.offsetParent !== null;
+      track.classList.toggle('is-visible', show);
+      if (!show) return;
+      // the track sits over the scroller's right edge, measured against the host
+      var r = el.getBoundingClientRect(), p = host.getBoundingClientRect();
+      track.style.top = r.top - p.top + el.clientTop + 'px';
+      track.style.left = r.left - p.left + el.clientLeft + el.clientWidth - 10 + 'px';
+      track.style.height = h + 'px';
+      var size = Math.max(24, h * h / el.scrollHeight);
+      thumb.style.height = size + 'px';
+      thumb.style.transform = 'translateY(' + (el.scrollTop / max) * (h - size) + 'px)';
+    }
+    function queue() { if (!frame) frame = requestAnimationFrame(update); }
+
+    el.addEventListener('scroll', queue, { passive: true });
+    new ResizeObserver(queue).observe(el);
+    // transcripts and series lists fill in after load
+    new MutationObserver(queue).observe(el, { childList: true, subtree: true });
+
+    thumb.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      thumb.setPointerCapture(e.pointerId);
+      track.classList.add('is-dragging');
+      var y = e.clientY, top = el.scrollTop;
+      var ratio = (el.scrollHeight - el.clientHeight) / Math.max(1, el.clientHeight - thumb.offsetHeight);
+      function move(ev) { el.scrollTop = top + (ev.clientY - y) * ratio; }
+      function up() {
+        track.classList.remove('is-dragging');
+        thumb.removeEventListener('pointermove', move);
+        thumb.removeEventListener('pointerup', up);
+        thumb.removeEventListener('pointercancel', up);
+      }
+      thumb.addEventListener('pointermove', move);
+      thumb.addEventListener('pointerup', up);
+      thumb.addEventListener('pointercancel', up);
+    });
+    // a click on the bare track jumps there
+    track.addEventListener('pointerdown', function (e) {
+      if (e.target !== track) return;
+      var r = track.getBoundingClientRect();
+      el.scrollTo({ top: (e.clientY - r.top) / r.height * (el.scrollHeight - el.clientHeight), behavior: 'smooth' });
+    });
+    queue();
   });
 })();
 </script>
