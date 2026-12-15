@@ -463,3 +463,78 @@
   pointer-events: none;
 }
 </style>
+
+<!-- Desktop nav: dropdown panels float 0.5rem below the bar; this invisible strip keeps the hover alive across the gap. -->
+<style>
+@media (min-width: 992px) {
+  .nav_dropdown-list.w-dropdown-list::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: calc(0.5rem + 4px);
+  }
+}
+</style>
+
+<!-- Reveal, part 2: a light fade-and-rise in reading order. On-screen content (held by the head script) enters on load; the rest as it scrolls in. Media only fades.
+     vci-reveal="false" on any ancestor opts out; vci-reveal opts an element in; vci-reveal-each makes each child its own step. -->
+<script>
+(function () {
+  if (!window.IntersectionObserver || !Element.prototype.animate) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var SEL = '.w-dyn-item,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
+  var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
+  var MEDIA = 'img,picture,video', EASE = 'cubic-bezier(.2,.7,.2,1)', RISE = '0 .75rem';
+  var DURATION = 500, MEDIA_DURATION = 800, STAGGER = 60, MAX_STAGGER = 5;
+  var LOAD_DELAY = 80, LOAD_STAGGER = 80, LOAD_MAX = 8;
+
+  function frames(el) {
+    return el.matches(MEDIA) ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, translate: RISE }, { opacity: 1, translate: '0 0' }];
+  }
+  function play(el, delay) {
+    el.animate(frames(el), { duration: el.matches(MEDIA) ? MEDIA_DURATION : DURATION, delay: delay, easing: EASE, fill: 'backwards' });
+    el.style.opacity = '';
+  }
+
+  function init() {
+    var found = document.body.querySelectorAll(SEL), targets = [], set = new Set();
+    for (var i = 0; i < found.length; i++) {
+      var el = found[i];
+      if (el.closest(SKIP) || el.closest('[vci-reveal="false"]')) continue;
+      var up = el.parentElement, nested = false;
+      for (; up; up = up.parentElement) if (set.has(up)) { nested = true; break; }
+      if (!nested) { set.add(el); targets.push(el); }
+    }
+    var vh = innerHeight, onLoad = [], waiting = [];
+    targets.forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      (r.top < vh && r.bottom > 0 ? onLoad : waiting).push(el);
+    });
+    var early = window.__revealHeld;
+    window.__revealReady = true;
+    if (early) {
+      onLoad.forEach(function (el, k) { play(el, LOAD_DELAY + Math.min(k, LOAD_MAX) * LOAD_STAGGER); });
+      early.forEach(function (el) { el.style.opacity = ''; });
+    }
+    if (!waiting.length) return;
+    var pending = new Set(waiting);
+    function reveal(el, delay) {
+      if (!pending.delete(el)) return;
+      io.unobserve(el);
+      play(el, delay || 0);
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.filter(function (e) { return e.isIntersecting; }).map(function (e) { return e.target; })
+        .sort(function (a, b) { return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; })
+        .forEach(function (el, k) { reveal(el, Math.min(k, MAX_STAGGER) * STAGGER); });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    waiting.forEach(function (el) { el.style.opacity = '0'; io.observe(el); });
+    document.addEventListener('focusin', function (e) { pending.forEach(function (el) { if (el.contains(e.target)) reveal(el); }); });
+    addEventListener('beforeprint', function () { pending.forEach(function (el) { reveal(el); }); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>

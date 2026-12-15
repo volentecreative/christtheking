@@ -257,3 +257,49 @@ document.addEventListener('touchstart', function () {}, { passive: true });
   }
 }
 </style>
+
+<!-- Page transitions: same-site navigations cross-fade (cross-document View Transitions; browsers without them just load). The header holds still. -->
+<style>
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: 150ms ease-out both vci-page-out; }
+::view-transition-new(root) { animation: 220ms ease-out both vci-page-in; }
+@keyframes vci-page-out { to { opacity: 0; } }
+@keyframes vci-page-in { from { opacity: 0; } }
+[vci-nav="header"] { view-transition-name: site-header; }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+}
+</style>
+
+<!-- Reveal, part 1: holds reveal targets at opacity 0 from first paint so they can enter on load. Keep selectors in sync with the footer's reveal script. Released on load, or 2.5s after DOMContentLoaded. -->
+<script>
+(function () {
+  if (!window.IntersectionObserver || !Element.prototype.animate || !window.MutationObserver) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var SEL = '.w-dyn-item,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
+  var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
+  var held = window.__revealHeld = [];
+  function hold(n) {
+    if (n.__revealHeld || n.closest(SKIP) || n.closest('[vci-reveal="false"]')) return;
+    n.__revealHeld = true;
+    n.style.opacity = '0';
+    held.push(n);
+  }
+  function scan(n) {
+    if (n.nodeType !== 1) return;
+    if (n.matches(SEL)) hold(n);
+    Array.prototype.forEach.call(n.querySelectorAll(SEL), hold);
+  }
+  var mo = new MutationObserver(function (list) {
+    list.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, scan); });
+  });
+  mo.observe(document.documentElement, { childList: true, subtree: true });
+  function release() {
+    if (window.__revealReady) return;
+    window.__revealReady = true;
+    held.forEach(function (n) { n.style.opacity = ''; });
+  }
+  document.addEventListener('DOMContentLoaded', function () { mo.disconnect(); setTimeout(release, 2500); });
+  addEventListener('load', release);
+})();
+</script>
