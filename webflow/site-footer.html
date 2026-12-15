@@ -479,6 +479,13 @@
   .navbar.is-shaped .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0); }
   /* the open menu's toggle keeps the dropdown links' gold; its hover background is set in Webflow */
   .navbar_dropdown-toggle.w--open { color: var(--_theme---accent-01); }
+  /* the hover background matches a dropdown link's (43px tall, 8px corners) inside the toggle's full-height hit area */
+  .navbar_dropdown-toggle { isolation: isolate; }
+  .navbar_dropdown-toggle::before {
+    content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 50%; height: 2.6875rem; translate: 0 -50%;
+    border-radius: 8px; background-color: var(--_theme---background-03); opacity: 0; transition: opacity 200ms ease-out;
+  }
+  .navbar_dropdown-toggle:hover::before { opacity: 1; }
   @starting-style {
     .navbar.is-shaped:not(.has-panel) .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0 0 100% 0); }
   }
