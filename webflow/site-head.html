@@ -276,7 +276,7 @@ document.addEventListener('touchstart', function () {}, { passive: true });
 (function () {
   if (!window.IntersectionObserver || !Element.prototype.animate || !window.MutationObserver) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,.numbered-content.w-variant-746ba4ad-5cf8-acea-98b2-ef331e810a6b,.number-wrap,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
+  var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,.numbered-content_divider,.number-wrap,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
   var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
   var held = window.__revealHeld = [];
   function hold(n) {

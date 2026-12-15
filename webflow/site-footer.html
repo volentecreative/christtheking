@@ -669,7 +669,7 @@
   if (!window.IntersectionObserver || !Element.prototype.animate) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   // cards come before their parts, so a card enters as one piece
-  var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,.numbered-content.w-variant-746ba4ad-5cf8-acea-98b2-ef331e810a6b,.number-wrap,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
+  var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,.numbered-content_divider,.number-wrap,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
   var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
   var MEDIA = 'img,picture,video', EASE = 'cubic-bezier(.2,.7,.2,1)', RISE = '0 .75rem';
   var DURATION = 400, MEDIA_DURATION = 600, STAGGER = 40, MAX_STAGGER = 5;
