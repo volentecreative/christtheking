@@ -672,8 +672,8 @@
   var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
   var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
   var MEDIA = 'img,picture,video', EASE = 'cubic-bezier(.2,.7,.2,1)', RISE = '0 .75rem';
-  var DURATION = 500, MEDIA_DURATION = 800, STAGGER = 60, MAX_STAGGER = 5;
-  var LOAD_DELAY = 80, LOAD_STAGGER = 80, LOAD_MAX = 8;
+  var DURATION = 400, MEDIA_DURATION = 600, STAGGER = 40, MAX_STAGGER = 5;
+  var LOAD_DELAY = 40, LOAD_STAGGER = 50, LOAD_MAX = 8;
 
   function frames(el) {
     // one starting keyframe (offset 0): each element ends at its own styled opacity (the hero photo sits at 60%), so nothing jumps when the fade ends
