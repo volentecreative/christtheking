@@ -464,19 +464,76 @@
 }
 </style>
 
-<!-- Desktop nav: dropdown panels float 0.5rem below the bar; this invisible strip keeps the hover alive across the gap. -->
+<!-- Desktop nav: one panel shape behind the open dropdown. It hangs from the bar with inverted 0.75rem corners and glides between dropdowns; the lists go transparent over it. narthex supplies the safe triangle. -->
 <style>
+.nav_shape { display: none; }
 @media (min-width: 992px) {
-  .nav_dropdown-list.w-dropdown-list::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 100%;
-    height: calc(0.5rem + 4px);
+  .navbar.is-shaped .nav_dropdown-list.w-dropdown-list { background-color: transparent; border-color: transparent; box-shadow: none; }
+  .nav_shape {
+    --r: 0.75rem;
+    display: block; position: absolute; z-index: 1; pointer-events: none; opacity: 0;
+    background: var(--bg); border: 2px solid var(--line); border-top: 0; border-radius: 0 0 var(--r) var(--r);
+    transition: opacity 200ms ease-out;
+  }
+  .nav_shape.is-open { opacity: 1; }
+  .nav_shape.is-gliding {
+    transition: opacity 200ms ease-out, left 260ms cubic-bezier(.2,.7,.2,1), width 260ms cubic-bezier(.2,.7,.2,1), height 260ms cubic-bezier(.2,.7,.2,1);
+  }
+  .nav_shape::before, .nav_shape::after { content: ""; position: absolute; top: 0; width: var(--r); height: calc(var(--r) + 2px); }
+  .nav_shape::before {
+    left: calc(-1 * var(--r) - 2px);
+    background: radial-gradient(circle at 0 100%, transparent var(--r), var(--line) var(--r), var(--line) calc(var(--r) + 2px), var(--bg) calc(var(--r) + 2px));
+  }
+  .nav_shape::after {
+    right: calc(-1 * var(--r) - 2px);
+    background: radial-gradient(circle at 100% 100%, transparent var(--r), var(--line) var(--r), var(--line) calc(var(--r) + 2px), var(--bg) calc(var(--r) + 2px));
   }
 }
+@media (prefers-reduced-motion: reduce) { .nav_shape, .nav_shape.is-gliding { transition: none; } }
 </style>
+<script>
+(function () {
+  var nav = document.querySelector('.navbar');
+  var lists = nav ? [].slice.call(nav.querySelectorAll('.nav_dropdown-list.w-dropdown-list')) : [];
+  if (!lists.length) return;
+  var desktop = matchMedia('(min-width: 992px)');
+  var line = nav.querySelector('.navbar-progress');
+  var shape = document.createElement('div');
+  shape.className = 'nav_shape';
+  shape.setAttribute('aria-hidden', 'true');
+  nav.appendChild(shape);
+  nav.classList.add('is-shaped');
+  var active = null, queued = 0;
+
+  function place(list) {
+    var n = nav.getBoundingClientRect(), r = list.getBoundingClientRect();
+    shape.style.left = r.left - n.left + 'px';
+    shape.style.top = r.top - n.top - 2 + 'px';
+    shape.style.width = r.width + 'px';
+    shape.style.height = r.height + 2 + 'px';
+  }
+  function sync() {
+    queued = 0;
+    var open = lists.filter(function (l) { return l.classList.contains('w--open'); })[0] || null;
+    if (!desktop.matches) open = null;
+    if (open) {
+      shape.style.setProperty('--bg', getComputedStyle(nav).backgroundColor);
+      shape.style.setProperty('--line', line ? getComputedStyle(line).backgroundColor : 'transparent');
+      // glide only while the panel is still showing; a fresh open appears in place
+      shape.classList.toggle('is-gliding', parseFloat(getComputedStyle(shape).opacity) > 0.05);
+      place(open);
+      shape.classList.add('is-open');
+    } else {
+      shape.classList.remove('is-open');
+    }
+    active = open;
+  }
+  // Webflow opens one list and closes the other in the same moment: read the outcome once
+  function queue() { if (!queued) queued = requestAnimationFrame(sync); }
+  lists.forEach(function (l) { new MutationObserver(queue).observe(l, { attributes: true, attributeFilter: ['class'] }); });
+  addEventListener('resize', function () { if (active) { shape.classList.remove('is-gliding'); place(active); } });
+})();
+</script>
 
 <!-- Reveal, part 2: a light fade-and-rise in reading order. On-screen content (held by the head script) enters on load; the rest as it scrolls in. Media only fades.
      vci-reveal="false" on any ancestor opts out; vci-reveal opts an element in; vci-reveal-each makes each child its own step. -->
