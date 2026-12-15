@@ -464,22 +464,32 @@
 }
 </style>
 
-<!-- Desktop nav: one panel shape behind the open dropdown. It hangs from the bar with inverted 0.75rem corners and glides between dropdowns; the lists go transparent over it. narthex supplies the safe triangle. -->
+<!-- Desktop nav: one panel shape behind the open dropdown. It hangs from the bar with inverted 0.75rem corners, expands down on open, retracts on close, and glides between dropdowns; the lists go transparent over it and unclip with it. narthex supplies the safe triangle. -->
 <style>
 .nav_shape { display: none; }
 @media (min-width: 992px) {
-  .navbar.is-shaped .nav_dropdown-list.w-dropdown-list { background-color: transparent; border-color: transparent; box-shadow: none; }
+  .navbar.is-shaped .nav_dropdown-list.w-dropdown-list {
+    background-color: transparent; border-color: transparent; box-shadow: none;
+    transition: opacity 200ms ease-out, clip-path 280ms cubic-bezier(.2,.7,.2,1), display 280ms allow-discrete;
+  }
+  .navbar.is-shaped .nav_dropdown-list.w-dropdown-list:not(.w--open) { clip-path: inset(0 0 100% 0); }
+  .navbar.is-shaped .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0); }
+  @starting-style {
+    .navbar.is-shaped:not(.has-panel) .nav_dropdown-list.w-dropdown-list.w--open { clip-path: inset(0 0 100% 0); }
+  }
   .nav_shape {
-    --r: 0.75rem;
-    display: block; position: absolute; z-index: 1; pointer-events: none; opacity: 0;
+    --r: 0.75rem; --ease: cubic-bezier(.2,.7,.2,1);
+    display: block; position: absolute; z-index: 1; pointer-events: none; opacity: 0; height: 0;
     background: var(--bg); border: 2px solid var(--line); border-top: 0; border-radius: 0 0 var(--r) var(--r);
-    transition: opacity 200ms ease-out;
+    transition: height 280ms var(--ease), opacity 0s linear 280ms;
   }
-  .nav_shape.is-open { opacity: 1; }
-  .nav_shape.is-gliding {
-    transition: opacity 200ms ease-out, left 260ms cubic-bezier(.2,.7,.2,1), width 260ms cubic-bezier(.2,.7,.2,1), height 260ms cubic-bezier(.2,.7,.2,1);
+  .nav_shape.is-open {
+    opacity: 1;
+    transition: height 280ms var(--ease), left 280ms var(--ease), width 280ms var(--ease), opacity 0s;
   }
-  .nav_shape::before, .nav_shape::after { content: ""; position: absolute; top: 0; width: var(--r); height: calc(var(--r) + 2px); }
+  .nav_shape.is-instant { transition: none; }
+  /* each corner covers the panel's side border too, so the side line starts where the curve ends */
+  .nav_shape::before, .nav_shape::after { content: ""; position: absolute; top: 0; width: calc(var(--r) + 2px); height: calc(var(--r) + 2px); }
   .nav_shape::before {
     left: calc(-1 * var(--r) - 2px);
     background: radial-gradient(circle at 0 100%, transparent var(--r), var(--line) var(--r), var(--line) calc(var(--r) + 2px), var(--bg) calc(var(--r) + 2px));
@@ -489,7 +499,9 @@
     background: radial-gradient(circle at 100% 100%, transparent var(--r), var(--line) var(--r), var(--line) calc(var(--r) + 2px), var(--bg) calc(var(--r) + 2px));
   }
 }
-@media (prefers-reduced-motion: reduce) { .nav_shape, .nav_shape.is-gliding { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .nav_shape, .nav_shape.is-open, .navbar.is-shaped .nav_dropdown-list.w-dropdown-list { transition: none; }
+}
 </style>
 <script>
 (function () {
@@ -516,24 +528,37 @@
     queued = 0;
     var open = lists.filter(function (l) { return l.classList.contains('w--open'); })[0] || null;
     if (!desktop.matches) open = null;
-    if (open) {
+    if (open && !shape.classList.contains('is-open')) {
+      // fresh open: start flat under the menu item, then expand
       shape.style.setProperty('--bg', getComputedStyle(nav).backgroundColor);
       shape.style.setProperty('--line', line ? getComputedStyle(line).backgroundColor : 'transparent');
-      // glide only while the panel is still showing; a fresh open appears in place
-      shape.classList.toggle('is-gliding', parseFloat(getComputedStyle(shape).opacity) > 0.05);
+      shape.classList.add('is-instant');
       place(open);
+      shape.style.height = '0px';
+      shape.getBoundingClientRect();
+      shape.classList.remove('is-instant');
       shape.classList.add('is-open');
+      place(open);
+    } else if (open) {
+      place(open);
     } else {
+      shape.style.height = '0px';
       shape.classList.remove('is-open');
     }
+    nav.classList.toggle('has-panel', !!open);
     active = open;
   }
   // Webflow opens one list and closes the other in the same moment: read the outcome once
   function queue() { if (!queued) queued = requestAnimationFrame(sync); }
   lists.forEach(function (l) { new MutationObserver(queue).observe(l, { attributes: true, attributeFilter: ['class'] }); });
-  addEventListener('resize', function () { if (active) { shape.classList.remove('is-gliding'); place(active); } });
+  addEventListener('resize', function () {
+    if (!active) return;
+    shape.classList.add('is-instant'); place(active);
+    shape.getBoundingClientRect(); shape.classList.remove('is-instant');
+  });
 })();
 </script>
+
 
 <!-- Reveal, part 2: a light fade-and-rise in reading order. On-screen content (held by the head script) enters on load; the rest as it scrolls in. Media only fades.
      vci-reveal="false" on any ancestor opts out; vci-reveal opts an element in; vci-reveal-each makes each child its own step. -->
