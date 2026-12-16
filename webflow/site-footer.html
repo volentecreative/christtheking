@@ -614,7 +614,8 @@
     function update() {
       frame = 0;
       var h = el.clientHeight, max = el.scrollHeight - h;
-      var show = max > 1 && el.offsetParent !== null;
+      // a few pixels of overflow is just trailing padding: nothing to scroll to, so no bar
+      var show = max > 12 && el.offsetParent !== null;
       track.classList.toggle('is-visible', show);
       if (!show) return;
       // the track sits over the scroller's right edge, measured against the box it is positioned in (a display: contents host has no box)
