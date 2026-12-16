@@ -663,7 +663,7 @@
 </script>
 
 
-<!-- Reveal, part 2: a light fade-and-rise in reading order. On-screen content (held by the head script) enters on load; the rest as it scrolls in. Media only fades.
+<!-- Reveal, part 2: a light fade in reading order (opacity only, no rise). On-screen content (held by the head script) enters on load; the rest starts just before it scrolls into view.
      vci-reveal="false" on any ancestor opts out; vci-reveal opts an element in; vci-reveal-each makes each child its own step. -->
 <script>
 (function () {
@@ -672,13 +672,13 @@
   // cards come before their parts, so a card enters as one piece
   var SEL = '.w-dyn-item,.card,.media-card,.schedule_card,.link-card,.faq_item,.numbered-content_divider,.number-wrap,[vci-reveal-each]>*,h1,h2,h3,h4,h5,h6,p,blockquote,img,picture,video,figure,.button,[vci-reveal]:not([vci-reveal="false"])';
   var SKIP = 'nav,footer,[role="dialog"],.w-dropdown,[vci-nav],[vci-modal],.announcement-bar,[data-w-id]';
-  var MEDIA = 'img,picture,video', EASE = 'cubic-bezier(.2,.7,.2,1)', RISE = '0 .75rem';
+  var MEDIA = 'img,picture,video', EASE = 'cubic-bezier(.2,.7,.2,1)';
   var DURATION = 400, MEDIA_DURATION = 600, STAGGER = 40, MAX_STAGGER = 5;
   var LOAD_DELAY = 40, LOAD_STAGGER = 50, LOAD_MAX = 8;
 
   function frames(el) {
     // one starting keyframe (offset 0): each element ends at its own styled opacity (the hero photo sits at 60%), so nothing jumps when the fade ends
-    return el.matches(MEDIA) ? [{ opacity: 0, offset: 0 }] : [{ opacity: 0, translate: RISE, offset: 0 }];
+    return [{ opacity: 0, offset: 0 }];
   }
   function play(el, delay) {
     // an image still downloading would finish its fade before it has pixels, then pop in: start its fade when it arrives
@@ -726,7 +726,7 @@
       entries.filter(function (e) { return e.isIntersecting; }).map(function (e) { return e.target; })
         .sort(function (a, b) { return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; })
         .forEach(function (el, k) { reveal(el, Math.min(k, MAX_STAGGER) * STAGGER); });
-    }, { rootMargin: '0px 0px -8% 0px' });
+    }, { rootMargin: '0px 0px 10% 0px' });
     waiting.forEach(function (el) { el.style.opacity = '0'; io.observe(el); });
     document.addEventListener('focusin', function (e) { pending.forEach(function (el) { if (el.contains(e.target)) reveal(el); }); });
     addEventListener('beforeprint', function () { pending.forEach(function (el) { reveal(el); }); });
