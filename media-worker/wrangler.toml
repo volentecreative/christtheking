@@ -22,7 +22,6 @@ TRANSISTOR_SHOW_ID = "85309"
 APPLE_PODCAST_ID = "1792025763"
 SPOTIFY_SHOW_ID = "5sM8yqesuQFR6xzEytsF3M"
 ALERT_FROM = "alerts@livestream.christtheking.build"
-ALERT_EMAILS = "josh@volentecreative.com"
 
 # Run logs and alert state.
 [[kv_namespaces]]
@@ -43,4 +42,5 @@ service = "ctk-live"
 name = "EMAIL"
 
 # Secrets (wrangler secret put …): WEBFLOW_API_TOKEN, TRANSISTOR_API_KEY,
-# SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY
+# SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY, ALERT_EMAILS (comma-separated;
+# a secret so the addresses stay out of this public repo)
