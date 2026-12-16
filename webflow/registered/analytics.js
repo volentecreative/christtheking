@@ -69,10 +69,22 @@
   function gtag() { w.dataLayer.push(arguments); }
   w.gtag = w.gtag || gtag;
   w.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
-  var s = d.createElement('script');
-  s.async = true;
-  s.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(GTM_ID);
-  d.head.appendChild(s);
+  // Tag Manager (~180KB) waits until the page has finished loading and the
+  // browser is idle, so it never competes with the page's own scripts, fonts,
+  // and images. Events pushed before then queue in dataLayer and are sent
+  // when it arrives; GTM reads gtm.start above, so timings stay correct.
+  function loadGtm() {
+    var s = d.createElement('script');
+    s.async = true;
+    s.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(GTM_ID);
+    d.head.appendChild(s);
+  }
+  function whenIdle() {
+    if (w.requestIdleCallback) w.requestIdleCallback(loadGtm, { timeout: 2000 });
+    else setTimeout(loadGtm, 1);
+  }
+  if (d.readyState === 'complete') whenIdle();
+  else w.addEventListener('load', whenIdle, { once: true });
 
   // GA4's Google tag already flushes queued events with sendBeacon on unload,
   // so clicks that navigate away (Get Directions, Connect) still arrive.
