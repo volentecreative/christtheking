@@ -258,7 +258,8 @@ document.addEventListener('touchstart', function () {}, { passive: true });
 }
 </style>
 
-<!-- Page transitions: same-site navigations cross-fade (cross-document View Transitions; browsers without them just load). The header holds still. -->
+<!-- Page transitions: same-site navigations cross-fade (cross-document View Transitions; browsers without them just load). The header holds still.
+     Off below desktop: on phones the cross-fade ran on top of the reveal, so the nav dimmed, the hero went blank, and the page then popped in. There the old page simply holds until the new one reveals. -->
 <style>
 @view-transition { navigation: auto; }
 ::view-transition-old(root) { animation: 150ms ease-out both vci-page-out; }
@@ -266,7 +267,7 @@ document.addEventListener('touchstart', function () {}, { passive: true });
 @keyframes vci-page-out { to { opacity: 0; } }
 @keyframes vci-page-in { from { opacity: 0; } }
 [vci-nav="header"] { view-transition-name: site-header; }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (max-width: 991px) {
   @view-transition { navigation: none; }
 }
 </style>
