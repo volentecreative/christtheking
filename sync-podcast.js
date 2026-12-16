@@ -28,9 +28,13 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { speakerText } from './lib/parse.js';
-import { correctedDate, matchEpisodes, parseAppleEpisodes, parseSpotifyEpisodes } from './lib/podcast.js';
-import { SOURCES, sourceOf } from './lib/transistor.js';
+import {
+  fetchApple,
+  fetchSpotify,
+  matchEpisodes,
+  planPodcastPatch,
+  spotifyLinks,
+} from './lib/podcast.js';
 import { WebflowClient } from './lib/webflow.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -104,53 +108,9 @@ function loadConfig() {
  * Sources
  * ------------------------------------------------------------------ */
 
-async function fetchApple(podcastId) {
-  const url =
-    `https://itunes.apple.com/lookup?id=${podcastId}` +
-    `&entity=podcastEpisode&limit=200&country=US`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Apple lookup failed: HTTP ${response.status}`);
-  return parseAppleEpisodes(await response.json());
-}
-
-async function fetchSpotify({ clientId, clientSecret, showId }) {
-  const auth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-  const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${auth}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: 'grant_type=client_credentials',
-  });
-  if (!tokenResponse.ok) {
-    throw new Error(`Spotify auth failed: HTTP ${tokenResponse.status} (check client id/secret)`);
-  }
-  const { access_token: accessToken } = await tokenResponse.json();
-
-  const pages = [];
-  let offset = 0;
-  for (;;) {
-    const url =
-      `https://api.spotify.com/v1/shows/${showId}/episodes` +
-      `?limit=50&offset=${offset}&market=US`;
-    const page = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!page.ok) throw new Error(`Spotify episodes failed: HTTP ${page.status}`);
-    const body = await page.json();
-    pages.push(body);
-    offset += (body.items || []).length;
-    if (!body.next || !(body.items || []).length) break;
-  }
-  return parseSpotifyEpisodes(pages);
-}
-
 /* ------------------------------------------------------------------ *
  * Sync
  * ------------------------------------------------------------------ */
-
-const isEmpty = (v) =>
-  v === null || v === undefined || (typeof v === 'string' && !v.trim()) ||
-  (Array.isArray(v) && !v.length);
 
 function csvEscape(value) {
   const text = String(value ?? '');
@@ -232,21 +192,8 @@ async function main() {
       `(${unmatchedEpisodes.length} episodes with no item, ${ambiguous.length} ambiguous)`
   );
 
-  // Spotify joins on the SAME duration fingerprint, against Apple's episodes.
-  const spotifyByGuid = new Map();
-  if (spotifyEpisodes.length) {
-    const appleAsItems = matches.map((m) => ({
-      id: m.ep.guid,
-      title: m.ep.cleanTitle,
-      durationSeconds: m.ep.durationSeconds,
-      date: m.ep.date,
-    }));
-    const spotifyMatch = matchEpisodes(appleAsItems, spotifyEpisodes, { speakers });
-    for (const m of spotifyMatch.matches) spotifyByGuid.set(m.item.id, m.ep.spotifyUrl);
-    log.step(`Spotify links resolved for ${spotifyByGuid.size} episodes`);
-  }
-
-  const speakerIdByName = new Map(speakers.map((s) => [s.name.toLowerCase(), s.id]));
+  const spotifyByGuid = spotifyLinks(matches, spotifyEpisodes, speakers);
+  if (spotifyEpisodes.length) log.step(`Spotify links resolved for ${spotifyByGuid.size} episodes`);
 
   // --- write ------------------------------------------------------------
   const summary = { updated: 0, unchanged: 0, speakersFilled: 0, failed: [] };
@@ -263,63 +210,12 @@ async function main() {
   let processed = 0;
 
   for (const match of matches) {
-    const data = match.item.raw.fieldData;
-    const patch = {};
-    // Date, speaker and audio belong to Transistor (sync-transistor.js) on any
-    // item not still marked "youtube": this step never overwrites them there.
-    const fromYoutube = sourceOf(data) === SOURCES.youtube;
-
-    const wanted = {
-      'distributor-episode-id': match.ep.guid,
-      'apple-podcasts-episode-url': match.ep.appleUrl,
-      'audio-url': match.ep.audioUrl,
-      'spotify-episode-url': spotifyByGuid.get(match.ep.guid) || null,
-    };
-
-    for (const [field, value] of Object.entries(wanted)) {
-      if (!value) continue;
-      const current = data[field];
-      if (field === 'audio-url' && !fromYoutube) continue;
-      // A stored Apple URL with no `i` param is a casualty of the old
-      // query-stripping bug — it points at the show, not the episode. Treat it
-      // as empty so an ordinary run repairs it without needing --force.
-      // Stale Apple URLs come in two shapes: the old query-stripped ones that
-      // land on the show page, and the short `/podcast/id<show>?i=<ep>` form,
-      // which works but loses the episode slug. Both get upgraded to Apple's
-      // canonical URL without needing --force.
-      const staleApple =
-        field === 'apple-podcasts-episode-url' &&
-        current &&
-        (!/[?&]i=/.test(String(current)) || /\/podcast\/id\d+\?/.test(String(current)));
-      if (isEmpty(current) || staleApple || (options.force && current !== value)) {
-        patch[field] = value;
-      }
-    }
-
-    // Date: fill a blank one, or replace a YouTube upload stamp that trails
-    // the service (see correctedDate). A date on or before the recording day
-    // was set by hand and is left alone.
-    const fixedDate = fromYoutube && correctedDate(data.date, match.ep.description);
-    if (fixedDate) patch.date = fixedDate;
-
-    // Speaker: fill only when blank, never overwrite a human's choice.
-    let speakerNote = '';
-    if (fromYoutube && options.speakers && match.ep.speaker && isEmpty(data['speaker-s'])) {
-      const id = speakerIdByName.get(match.ep.speaker.toLowerCase());
-      if (id) {
-        patch['speaker-s'] = [id];
-        speakerNote = match.ep.speaker;
-      } else {
-        speakerNote = `MISSING SPEAKER RECORD: ${match.ep.speaker}`;
-      }
-    }
-
-    // speaker-text is the card's rendering of speaker-s, so it follows whatever
-    // speaker-s ends up as here — the id this run filled in, or the one already
-    // on the item. Written only when it has drifted.
-    const effectiveSpeakers = patch['speaker-s'] || data['speaker-s'];
-    const wantText = speakerText(effectiveSpeakers, speakers);
-    if (wantText !== (data['speaker-text'] || '')) patch['speaker-text'] = wantText;
+    const { patch, speakerNote } = planPodcastPatch(match, {
+      spotifyUrl: spotifyByGuid.get(match.ep.guid),
+      speakers,
+      force: options.force,
+      withSpeakers: options.speakers,
+    });
 
     const action = Object.keys(patch).length ? Object.keys(patch).join(' ') : 'up to date';
     rows.push([

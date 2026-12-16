@@ -32,7 +32,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { speakerText } from './lib/parse.js';
+import { planReconcile } from './lib/parse.js';
 import { WebflowClient } from './lib/webflow.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -91,36 +91,7 @@ function loadConfig() {
   };
 }
 
-/**
- * Decide what to write, from the two collections alone. Pure, so the decision
- * can be tested without a network: main() only walks the result.
- *
- * `orphans` are items pointing at a Speaker record that no longer exists. Their
- * text would silently come back short, so they are reported rather than
- * quietly written.
- */
-export function planReconcile(mediaItems, speakers) {
-  const known = new Set(speakers.map((s) => s.id));
-  const plan = { writes: [], alreadyCurrent: 0, noSpeaker: 0, orphans: [] };
-
-  for (const item of mediaItems) {
-    const data = item.fieldData || {};
-    const title = data.name || item.id;
-    const ids = Array.isArray(data['speaker-s']) ? data['speaker-s'] : [];
-    const want = speakerText(ids, speakers);
-    const have = data['speaker-text'] || '';
-
-    if (ids.some((id) => !known.has(id))) plan.orphans.push(title);
-    if (!ids.length) plan.noSpeaker++;
-
-    if (want === have) {
-      plan.alreadyCurrent++;
-      continue;
-    }
-    plan.writes.push({ id: item.id, title, from: have, to: want });
-  }
-  return plan;
-}
+export { planReconcile };
 
 export async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
