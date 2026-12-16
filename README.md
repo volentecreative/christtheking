@@ -623,7 +623,7 @@ curl "https://sync.christtheking.build/last?key=$K"        # log of the last sch
 curl  https://sync.christtheking.build/                    # health: last run, ok or not
 ```
 
-**Alerts:** josh@volentecreative.com gets an email when runs start failing,
+**Alerts:** the `ALERT_EMAILS` secret (Volente) gets an email when runs start failing,
 when they recover, and when 36 hours pass with no good run. That last one
 catches a run Cloudflare cuts off, which can't report itself.
 
@@ -638,7 +638,7 @@ limit to 30 s.
 ```bash
 cd media-worker
 npx wrangler deploy
-npx wrangler secret put TRANSISTOR_API_KEY   # also WEBFLOW_API_TOKEN, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY
+npx wrangler secret put TRANSISTOR_API_KEY   # also WEBFLOW_API_TOKEN, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY, ALERT_EMAILS
 npx wrangler tail                            # watch a run
 ```
 
