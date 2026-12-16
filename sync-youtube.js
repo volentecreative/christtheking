@@ -13,7 +13,7 @@
  *
  * Usage:
  *   node sync-youtube.js                 # sync everything new
- *   node sync-youtube.js --dry-run       # show what would change, write nothing
+ *   node sync-youtube.js --dry-run       # list every field it would change, write nothing
  *   node sync-youtube.js --limit 5       # only look at the 5 newest uploads
  *   node sync-youtube.js --video ID      # sync one specific video
  *   node sync-youtube.js --since 2026-01-01
@@ -37,6 +37,11 @@
  * need the full fetch. See buildPlaceholderFieldData in lib/parse.js,
  * lib/feed.js and lib/thumbnail.js.
  *
+ * Title, date, speaker and audio come from Transistor when the episode is already
+ * up (TRANSISTOR_API_KEY); otherwise from YouTube, and the item is marked
+ * `metadata-source: youtube` for sync-transistor.js to upgrade later. YouTube
+ * never writes those fields on an item marked transistor or manual (or blank).
+ *
  * Exit codes: 0 = clean, 1 = a Webflow write failed, 2 = fatal config error.
  * A video YouTube would not hand over is deferred work, not a failed run.
  */
@@ -59,6 +64,17 @@ import {
 } from './lib/parse.js';
 import { fetchChannelFeed } from './lib/feed.js';
 import { preferWebp, resolveThumbnailUrl } from './lib/thumbnail.js';
+import {
+  OWNED_FIELDS,
+  SOURCE_FIELD,
+  SOURCES,
+  describeChanges,
+  diffFields,
+  episodeFields,
+  fetchTransistorEpisodes,
+  matchEpisode,
+  sourceOf,
+} from './lib/transistor.js';
 import { WebflowClient } from './lib/webflow.js';
 import { fetchVideoBundle, listChannelVideos, ytdlpVersion } from './lib/ytdlp.js';
 
@@ -70,6 +86,7 @@ const DEFAULTS = {
   mediaCollectionId: '6a5701458bc1d1a8814d8a51',
   speakersCollectionId: '6a5fa8a8b477fb672729b2e1',
   seriesCollectionId: '6a570145407c0c49ad9ab080',
+  transistorShowId: '85309',
   sermonMinSeconds: 900, // 15 min — below this a video is filed as an Exhortation
   // 3, not 5. YouTube escalates throttling on sustained runs — a 146-video pass
   // at concurrency 5 degraded from 44s to 240s+ per video and then failed 79 in
@@ -119,6 +136,9 @@ function loadConfig() {
   return {
     token,
     ignored,
+    transistorApiKey: process.env.TRANSISTOR_API_KEY || file.transistorApiKey || null,
+    transistorShowId:
+      process.env.CTK_TRANSISTOR_SHOW_ID || file.transistorShowId || DEFAULTS.transistorShowId,
     channelUrl: process.env.CTK_CHANNEL_URL || file.channelUrl || DEFAULTS.channelUrl,
     siteId: process.env.CTK_SITE_ID || file.siteId || DEFAULTS.siteId,
     mediaCollectionId:
@@ -303,6 +323,39 @@ async function main() {
       `${speakers.length} speakers, ${series.length} series`
   );
 
+  // Transistor supplies a new item's title, date and speaker when its episode
+  // is already up. Episodes that already belong to an item are set aside so a
+  // new video can't take one by duration. Optional: without a key, or if the
+  // call fails, new items take YouTube's values and sync-transistor.js
+  // upgrades them later.
+  let freeEpisodes = [];
+  if (config.transistorApiKey) {
+    try {
+      const episodes = await fetchTransistorEpisodes(config.transistorApiKey, config.transistorShowId);
+      // Any episode an existing item reaches counts, even one matchAll would
+      // drop as contested: contested means taken, not free.
+      const claimed = new Set(
+        existingItems.map((item) => (matchEpisode(item.fieldData, episodes).episode || {}).id)
+      );
+      freeEpisodes = episodes.filter((ep) => !claimed.has(ep.id));
+      log.step(`Transistor: ${episodes.length} episodes, ${freeEpisodes.length} not on an item yet`);
+    } catch (error) {
+      log.warn(`Transistor unreadable, new items take YouTube's title/date/speaker: ${error.message}`);
+    }
+  } else {
+    log.step('Transistor: no TRANSISTOR_API_KEY, new items take YouTube\'s title/date/speaker');
+  }
+
+  /** YouTube may fill Transistor's fields only on an item it created. */
+  const lockedFor = (existing) =>
+    sourceOf(existing.fieldData) === SOURCES.youtube ? new Set() : new Set(OWNED_FIELDS);
+
+  const showChanges = (patch, current = {}) => {
+    if (!options.dryRun && !options.verbose) return;
+    const fields = Object.fromEntries(Object.entries(patch).filter(([key]) => key !== 'last-synced'));
+    for (const line of describeChanges(diffFields(fields, current))) log.step(`    ${line}`);
+  };
+
   // --- Candidate videos --------------------------------------------------
   let candidates;
   let channelId = null;
@@ -476,7 +529,21 @@ async function main() {
    * Create a brand-new Media item. Shared by the full-metadata path and the
    * partial path so slug de-duplication and empty-field pruning can't drift.
    */
-  async function createItem(desired, { partial = false, transcriptHtml = '' } = {}) {
+  async function createItem(youtubeDesired, { partial = false, transcriptHtml = '' } = {}) {
+    // Transistor's values when its episode is up and its author is a Contributor;
+    // YouTube's otherwise, marked so sync-transistor.js upgrades them later.
+    let desired = { ...youtubeDesired, [SOURCE_FIELD]: SOURCES.youtube };
+    const match = freeEpisodes.length ? matchEpisode(youtubeDesired, freeEpisodes) : null;
+    if (match && match.episode) {
+      const { speaker, fields } = episodeFields(match.episode, speakers);
+      if (speaker) {
+        desired = { ...youtubeDesired, ...fields, [SOURCE_FIELD]: SOURCES.transistor };
+        freeEpisodes = freeEpisodes.filter((ep) => ep !== match.episode);
+      } else {
+        log.warn(`"${match.episode.title}": no Contributor named "${match.episode.author}", using YouTube's values`);
+      }
+    }
+
     const slug = uniqueSlug(slugify(desired.name), takenSlugs);
     takenSlugs.add(slug);
 
@@ -509,8 +576,10 @@ async function main() {
       `+ ${desired.name} [${desired.type}]` +
         `${desired['scripture-raw'] ? ` · ${desired['scripture-raw']}` : ''}` +
         `${transcriptHtml ? ' · transcript' : ''}` +
-        `${partial ? ` · PARTIAL${desired.date ? '' : ' — no date'}` : ''}`
+        `${partial ? ` · PARTIAL${desired.date ? '' : ' — no date'}` : ''}` +
+        ` · from ${desired[SOURCE_FIELD]}`
     );
+    showChanges(fieldData);
   }
 
   async function writeUpdate(existing, patch) {
@@ -607,7 +676,7 @@ async function main() {
           const { patch, changed, changedFields } = buildUpdatePatch(
             desired,
             job.existing.fieldData,
-            { speakers }
+            { speakers, locked: lockedFor(job.existing) }
           );
           // The item is still not fully synced — description and transcript need
           // the fetch that just failed. Leaving `last-synced` off keeps
@@ -621,6 +690,7 @@ async function main() {
           log.step(
             `~ ${job.existing.fieldData.name || desired.name} → ${changedFields.join(', ')} (partial)`
           );
+          showChanges(patch, job.existing.fieldData);
         } else {
           await createItem(desired, { partial: true });
           summary.partial++;
@@ -669,6 +739,7 @@ async function main() {
         const { patch, changed, changedFields } = buildUpdatePatch(desired, existing.fieldData, {
           force: options.force,
           speakers,
+          locked: lockedFor(existing),
         });
 
         if (!changed) {
@@ -689,6 +760,7 @@ async function main() {
 
         summary.updated.push({ title: shownName, fields: changedFields });
         log.step(`~ ${shownName} → ${changedFields.join(', ')}${options.verbose ? renamed : ''}`);
+        showChanges(patch, existing.fieldData);
       } else {
         await createItem(desired, { transcriptHtml });
       }

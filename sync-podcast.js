@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { speakerText } from './lib/parse.js';
 import { correctedDate, matchEpisodes, parseAppleEpisodes, parseSpotifyEpisodes } from './lib/podcast.js';
+import { SOURCES, sourceOf } from './lib/transistor.js';
 import { WebflowClient } from './lib/webflow.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -264,6 +265,9 @@ async function main() {
   for (const match of matches) {
     const data = match.item.raw.fieldData;
     const patch = {};
+    // Date, speaker and audio belong to Transistor (sync-transistor.js) on any
+    // item not still marked "youtube": this step never overwrites them there.
+    const fromYoutube = sourceOf(data) === SOURCES.youtube;
 
     const wanted = {
       'distributor-episode-id': match.ep.guid,
@@ -275,6 +279,7 @@ async function main() {
     for (const [field, value] of Object.entries(wanted)) {
       if (!value) continue;
       const current = data[field];
+      if (field === 'audio-url' && !fromYoutube) continue;
       // A stored Apple URL with no `i` param is a casualty of the old
       // query-stripping bug — it points at the show, not the episode. Treat it
       // as empty so an ordinary run repairs it without needing --force.
@@ -294,12 +299,12 @@ async function main() {
     // Date: fill a blank one, or replace a YouTube upload stamp that trails
     // the service (see correctedDate). A date on or before the recording day
     // was set by hand and is left alone.
-    const fixedDate = correctedDate(data.date, match.ep.description);
+    const fixedDate = fromYoutube && correctedDate(data.date, match.ep.description);
     if (fixedDate) patch.date = fixedDate;
 
     // Speaker: fill only when blank, never overwrite a human's choice.
     let speakerNote = '';
-    if (options.speakers && match.ep.speaker && isEmpty(data['speaker-s'])) {
+    if (fromYoutube && options.speakers && match.ep.speaker && isEmpty(data['speaker-s'])) {
       const id = speakerIdByName.get(match.ep.speaker.toLowerCase());
       if (id) {
         patch['speaker-s'] = [id];

@@ -1,5 +1,10 @@
-# The whole automated pipeline, one job, daily: YouTube, then podcast, then
-# speaker-text. sync-all.js is the same thing for a Mac.
+# The whole automated pipeline, one job, daily: YouTube, then Transistor
+# metadata, then podcast links, then speaker-text. sync-all.js is the same
+# thing for a Mac.
+#
+# Transistor is the source of truth for title, date, speaker and audio, and it
+# needs no YouTube endpoint, so it fixes exactly what the bot check costs the
+# YouTube step. Secrets: WEBFLOW_API_TOKEN, TRANSISTOR_API_KEY.
 #
 # Apple, Spotify and Webflow have no bot check, so those steps run fine on a
 # cloud runner. YouTube does NOT: it throttles and blocks GitHub-hosted runner
@@ -56,6 +61,7 @@ jobs:
       # The unit suite needs no dependencies. The browser suite (*.test.mjs)
       # is deliberately a separate glob so this stays Playwright-free.
       - name: Run tests
+        id: tests
         run: node --test test/*.test.js
 
       - name: Install yt-dlp
@@ -71,7 +77,18 @@ jobs:
         if: ${{ !inputs.skip_youtube }}
         env:
           WEBFLOW_API_TOKEN: ${{ secrets.WEBFLOW_API_TOKEN }}
+          TRANSISTOR_API_KEY: ${{ secrets.TRANSISTOR_API_KEY }}
         run: node sync-youtube.js ${{ inputs.dry_run && '--dry-run' || '' }} --max-work ${{ inputs.max_work || '15' }} --concurrency 2 --verbose
+
+      # Upgrades items still marked metadata-source "youtube" to Transistor's
+      # title, date, speaker and audio once their episode is up. Never writes an
+      # item marked "transistor" or "manual" (or blank).
+      - name: Transistor → Webflow
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        env:
+          WEBFLOW_API_TOKEN: ${{ secrets.WEBFLOW_API_TOKEN }}
+          TRANSISTOR_API_KEY: ${{ secrets.TRANSISTOR_API_KEY }}
+        run: node sync-transistor.js ${{ inputs.dry_run && '--dry-run' || '' }} --verbose
 
       # Runs even if the YouTube step failed — episodes for items already in
       # Webflow still match.

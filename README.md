@@ -33,6 +33,11 @@ cp credentials.example.json credentials.json
 `credentials.json` is gitignored. For CI, set `WEBFLOW_API_TOKEN` instead — env
 vars always beat the file.
 
+**Transistor key.** Transistor → Account → API → copy the key, then either add
+`"transistorApiKey": "…"` to `credentials.json` or `export TRANSISTOR_API_KEY=…`.
+Without it the YouTube sync still runs (new items take YouTube's values), but
+`sync-transistor.js` won't.
+
 **3. First run — look before you leap**
 
 ```bash
@@ -159,6 +164,55 @@ date, which is exactly what is missing here) takes the partial path at all.
 
 This is what makes the GitHub Actions run useful despite the block: it lands the
 videos, and a later run from a Mac fills in the rest.
+
+### Transistor owns title, date, speaker and audio
+
+Transistor show 85309 was built from the worship service guides, so its episode
+title, `published_at` (the service Sunday), `author` and audio are correct.
+YouTube's are not: upload dates trail the service by weeks, titles need
+cleaning, and the speaker is a guess. So these Media fields come from Transistor:
+
+| Media field | Transistor |
+|---|---|
+| `name` | `title`, exactly |
+| `date` | `published_at` |
+| `speaker-s` | the Contributor whose `name` equals `author` exactly |
+| `speaker-text` | `author` |
+| `audio-url` | `media_url` |
+
+**`metadata-source`** on each item says who set them:
+
+- `youtube` — the sync created it before its episode was up. Every run looks
+  again, and once an episode matches, `sync-transistor.js` writes Transistor's
+  values and sets `transistor`.
+- `transistor` — set from Transistor. Never rewritten.
+- `manual` — you set them. Never rewritten.
+- *blank* — counts as `manual`, so everything fixed before this field existed
+  stays put.
+
+A new video whose episode is already up is created straight from Transistor
+(slug included). Neither the YouTube nor the podcast sync writes these fields on
+an item that isn't `youtube`, not even into a blank. To take an item back by
+hand, set `metadata-source` to `manual`; to hand it back to the sync, `youtube`.
+
+**Matching** an item to an episode (`lib/transistor.js`):
+
+1. The episode's `video_url` contains the item's `youtube-video-id`.
+2. Otherwise duration within 5 seconds (the audio usually runs ~1s short of the
+   video), among episodes with no `video_url`. Several that close → the one
+   dated the same or closest; a tie is not a match.
+3. One episode never goes to two items: a `video_url` link wins, then the
+   strictly closer date; otherwise neither gets it.
+
+No confident match → the item keeps YouTube's values and is listed under
+"check by hand" in the run log. So is a match whose `author` isn't a
+Contributor yet: add the Contributor and the next run upgrades it.
+
+```bash
+node sync-transistor.js --dry-run            # every field it would change, item by item
+node sync-transistor.js                      # write
+node sync-transistor.js --dry-run --verbose  # also: transistor/manual items that differ from Transistor
+```
 
 ### The rule that protects your work
 
@@ -506,13 +560,32 @@ videos and finishes in well under a minute.
 ## Running it on a schedule (GitHub Actions)
 
 `.github/workflows/sync.yml` runs the whole cloud pipeline daily at 15:00 UTC,
-unattended, using the `WEBFLOW_API_TOKEN` (and, for the podcast,
-`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`) repository secrets. One job, in
-order:
+unattended, using the `WEBFLOW_API_TOKEN` and `TRANSISTOR_API_KEY` (and, for the
+podcast, `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`) repository secrets. One
+job, in order:
 
 1. `sync-youtube.js` — new videos into Webflow
-2. `sync-podcast.js` — podcast links, matched onto the items step 1 created
-3. `reconcile-speakers.js` — speaker-text
+2. `sync-transistor.js` — Transistor's title, date, speaker and audio onto `youtube` items
+3. `sync-podcast.js` — podcast links, matched onto the items step 1 created
+4. `refresh-thumbnails.js` — WebP thumbnails
+5. `reconcile-speakers.js` — speaker-text
+
+**Run it by hand:** GitHub → volentecreative/christtheking → **Actions → Sync →
+Run workflow**. Tick *dry_run* to see every field it would change without
+writing. From a terminal:
+
+```bash
+gh workflow run sync.yml -R volentecreative/christtheking -f dry_run=true
+gh run watch -R volentecreative/christtheking   # follow it
+```
+
+Locally, the Transistor step alone: `npm run transistor:dry`, then `npm run transistor`.
+
+Why one GitHub Action and not a Cloudflare Worker for the Transistor part: the
+Action already runs daily with the Webflow secret, and Transistor needs no
+YouTube endpoint, so it runs fine on the same runner. A Worker would add a
+second deploy, a second copy of the matching code and a webhook to babysit, to
+save at most a day.
 
 Each step runs even if an earlier one failed. It can also be run by hand from
 the Actions tab, with switches for dry-run and for skipping YouTube or the
