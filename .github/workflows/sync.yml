@@ -23,9 +23,10 @@
 # Mac) fills it in. See "When YouTube won't answer" in the README.
 name: Sync
 
+# MANUAL ONLY. The schedule runs on Cloudflare (media-worker/, Worker
+# ctk-media-sync): scheduled Actions started up to 22 hours late and skipped
+# days. This stays as a backup that runs the same steps by hand.
 on:
-  schedule:
-    - cron: '0 15 * * *' # daily, 10am CT (15:00 UTC during CDT)
   workflow_dispatch:
     inputs:
       dry_run:

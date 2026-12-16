@@ -302,12 +302,42 @@ the split is unambiguous — but it's still a guess about length, not content.
 Change `sermonMinSeconds` in `credentials.json` if that ever drifts, and fix
 individual mistakes in the Designer — the sync won't overwrite you.
 
-### The breadcrumb's series link
+### The breadcrumb's filter links
 
-The series half of the breadcrumb works the same way but lives on the **Media
-Series** collection, in a **Filter URL** field, one row per series. It filters
-on the series *slug* (`/media?series_equal=1-timothy`) precisely because slugs
-never contain spaces. A new series needs that field filled in by hand.
+Both filter crumbs on a media item — the Type and the Series — link back to the
+media listing filtered to themselves, and neither needs a CMS field to do it.
+
+Each crumb's label is bound to a CMS field (Media > Type, Media > Series > Name)
+and carries `data-crumb-filter="type"` / `data-crumb-filter="series"`. A small
+embed sitting just after the breadcrumb builds each href from the label it finds:
+
+```js
+document.querySelectorAll('[data-crumb-filter]').forEach(function (crumb) {
+  var field = crumb.getAttribute('data-crumb-filter');
+  var value = (crumb.textContent || '').trim();
+  crumb.href = value ? '/media?' + field + '_equal=' + encodeURIComponent(value) : '/media';
+});
+```
+
+So adding a Type option or a Media Series is the whole job — the crumb links
+correctly with no per-item filter URL and no conditional visibility. Each link's
+static href is `/media`, so a failure to run lands on the unfiltered listing
+rather than the wrong filter.
+
+Three things make this the shape it is:
+
+- **Webflow can't concatenate a query string**, and Type is an Option field,
+  which can't be bound to a link at all. This is the one job on the page the
+  style panel genuinely cannot do.
+- **The values are the human-readable ones** — `Congregational Worship`, not
+  `congregational-worship` — because that's what the listing's filter matches
+  on, and it means the filter chip reads properly. `encodeURIComponent` covers
+  the spaces; a Webflow **Link** field could not, which is what the old
+  slug-based `Filter URL` field was working around. That field is gone.
+- **Finsweet applies `?<field>_equal=` even when the filter dropdown has no
+  checkbox for that value** (verified against the live listing), so a new Type
+  links correctly the moment you add it. You'd still add a checkbox for people
+  browsing rather than arriving by breadcrumb.
 
 ---
 
@@ -557,45 +587,64 @@ videos and finishes in well under a minute.
 
 ---
 
-## Running it on a schedule (GitHub Actions)
+## Running it on a schedule (Cloudflare Worker)
 
-`.github/workflows/sync.yml` runs the whole cloud pipeline daily at 15:00 UTC,
-unattended, using the `WEBFLOW_API_TOKEN` and `TRANSISTOR_API_KEY` (and, for the
-podcast, `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`) repository secrets. One
-job, in order:
+The schedule runs on Cloudflare, in the Worker **`ctk-media-sync`** on the
+**Christ the King Church** Cloudflare account (`media-worker/`). It moved off
+GitHub Actions because scheduled Actions started up to 22 hours late and
+skipped days (including a Sunday).
 
-1. `sync-youtube.js` — new videos into Webflow
-2. `sync-transistor.js` — Transistor's title, date, speaker and audio onto `youtube` items
-3. `sync-podcast.js` — podcast links, matched onto the items step 1 created
-4. `refresh-thumbnails.js` — WebP thumbnails
-5. `reconcile-speakers.js` — speaker-text
+**When:** hourly on Sundays and Mondays (UTC), daily at 15:00 UTC otherwise.
 
-**Run it by hand:** GitHub → volentecreative/christtheking → **Actions → Sync →
-Run workflow**. Tick *dry_run* to see every field it would change without
-writing. From a terminal:
+**What one run does** (`media-worker/src/sync.js`, built from the same `lib/` code as the scripts):
+
+1. **YouTube:** new public uploads become Media items, created from
+   Transistor when the episode is already up. Items that were never synced get
+   their blanks filled. This uses the YouTube Data API, signed in through the
+   livestream Worker (`ctk-live`): it reads the access token `ctk-live` keeps
+   in its KV and asks `ctk-live` for a status check if the token has lapsed. No
+   bot check, so descriptions come through. No transcripts: those come from
+   Whisper locally (`import-transcripts.js`).
+2. **Transistor:** `youtube` items are upgraded once an episode matches.
+3. **Podcast:** Apple and Spotify links, looked up only while a Media item
+   from the last 60 days is still missing its Apple link.
+4. **Speaker text:** follows `speaker-s`.
+
+If Transistor or YouTube is down, the other steps still run and the run counts
+as failed.
+
+**Run it by hand** (the key is in `~/.config-ctk/sync-run-key`):
 
 ```bash
-gh workflow run sync.yml -R volentecreative/christtheking -f dry_run=true
-gh run watch -R volentecreative/christtheking   # follow it
+K=$(cat ~/.config-ctk/sync-run-key)
+curl "https://sync.christtheking.build/run?dry=1&key=$K"   # preview: every field it would change
+curl "https://sync.christtheking.build/run?key=$K"         # write
+curl "https://sync.christtheking.build/last?key=$K"        # log of the last scheduled run
+curl  https://sync.christtheking.build/                    # health: last run, ok or not
 ```
 
-Locally, the Transistor step alone: `npm run transistor:dry`, then `npm run transistor`.
+**Alerts:** josh@volentecreative.com gets an email when runs start failing,
+when they recover, and when 36 hours pass with no good run. That last one
+catches a run Cloudflare cuts off, which can't report itself.
 
-Why one GitHub Action and not a Cloudflare Worker for the Transistor part: the
-Action already runs daily with the Webflow secret, and Transistor needs no
-YouTube endpoint, so it runs fine on the same runner. A Worker would add a
-second deploy, a second copy of the matching code and a webhook to babysit, to
-save at most a day.
+**Plan / CPU:** the account is on the free Workers plan, nominally 10 ms of CPU
+per run. A run measures 30–50 ms, almost all of it parsing the 4.6 MB Media
+list (every transcript comes with it). Cloudflare currently lets these finish.
+If it ever stops, the 36-hour alert fires; Workers Paid ($5/month) lifts the
+limit to 30 s.
 
-Each step runs even if an earlier one failed. It can also be run by hand from
-the Actions tab, with switches for dry-run and for skipping YouTube or the
-podcast.
+**Deploy** (wrangler signed in to the CTK account; see `~/.config-ctk`):
 
-**YouTube blocks GitHub-hosted runner IPs**, so the scheduled YouTube step takes
-the [partial path](#when-youtube-wont-answer): new sermons appear with title,
-date, thumbnail, speaker and series, but no description or transcript. Each
-daily run retries those, and `npm run all` from a Mac (or a self-hosted runner,
-or a `launchd` job on an always-on Mac) fills them in.
+```bash
+cd media-worker
+npx wrangler deploy
+npx wrangler secret put TRANSISTOR_API_KEY   # also WEBFLOW_API_TOKEN, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY
+npx wrangler tail                            # watch a run
+```
+
+`.github/workflows/sync.yml` is still there, manual-only (Actions → Sync →
+Run workflow). It's a backup that runs the scripts, yt-dlp included, if the
+Worker is ever down.
 
 ---
 
