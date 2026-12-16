@@ -8,8 +8,9 @@
  *
  *   1. sync-youtube.js       — everything YouTube will hand over
  *   2. import-transcripts.js — local .vtt files for the transcripts it wouldn't
- *   3. sync-podcast.js       — audio and platform links from the podcast feeds
- *   4. reconcile-speakers.js — speaker-text, from whatever speaker-s ended up as
+ *   3. sync-transistor.js    — Transistor's title, date, speaker and audio
+ *   4. sync-podcast.js       — audio and platform links from the podcast feeds
+ *   5. reconcile-speakers.js — speaker-text, from whatever speaker-s ended up as
  *
  * THE ORDER IS THE POINT. import-transcripts marks an item synced, which is
  * correct on its own — it stops sync-youtube re-fetching a video it cannot
@@ -123,6 +124,13 @@ async function main() {
       args: ['--dir', options.captions, ...shared],
     });
   }
+
+  // Transistor's title, date, speaker and audio for items still marked "youtube".
+  steps.push({
+    name: 'Transistor → Webflow',
+    script: 'sync-transistor.js',
+    args: shared.filter((a) => a !== '--force'),
+  });
 
   if (options.podcast) {
     steps.push({ name: 'Podcast → Webflow', script: 'sync-podcast.js', args: [...shared] });

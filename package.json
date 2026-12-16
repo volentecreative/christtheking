@@ -12,6 +12,8 @@
     "dry-run": "node sync-youtube.js --dry-run",
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/*.test.mjs",
+    "transistor": "node sync-transistor.js",
+    "transistor:dry": "node sync-transistor.js --dry-run",
     "podcast": "node sync-podcast.js",
     "podcast:dry": "node sync-podcast.js --dry-run --report podcast-report.csv",
     "speakers": "node reconcile-speakers.js",
