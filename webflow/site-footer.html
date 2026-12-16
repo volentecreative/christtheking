@@ -617,10 +617,10 @@
       var show = max > 1 && el.offsetParent !== null;
       track.classList.toggle('is-visible', show);
       if (!show) return;
-      // the track sits over the scroller's right edge, measured against the host
-      var r = el.getBoundingClientRect(), p = host.getBoundingClientRect();
-      track.style.top = r.top - p.top + el.clientTop + 'px';
-      track.style.left = r.left - p.left + el.clientLeft + el.clientWidth - 10 + 'px';
+      // the track sits over the scroller's right edge, measured against the box it is positioned in (a display: contents host has no box)
+      var o = track.offsetParent || host, r = el.getBoundingClientRect(), p = o.getBoundingClientRect();
+      track.style.top = r.top - p.top - o.clientTop + el.clientTop + 'px';
+      track.style.left = r.left - p.left - o.clientLeft + el.clientLeft + el.clientWidth - 10 + 'px';
       track.style.height = h + 'px';
       var size = Math.max(24, h * h / el.scrollHeight);
       thumb.style.height = size + 'px';
