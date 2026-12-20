@@ -1,3 +1,10 @@
+/* Christ the King — livestream page.
+ * Site settings → Custom code → Registered scripts, as `LivestreamResolver`,
+ * applied to the /livestream page only, in the footer. Served from jsDelivr,
+ * pinned to a commit. Source of truth: webflow/registered/livestream-resolver.js.
+ * Earlier versions were uploaded to Webflow directly; old copies are in
+ * live-worker/site/.
+ */
 // Livestream page: asks livestream.christtheking.build (CTK Worker) what is live.
 // Spinner until the first answer; then the player + live-only UI, or the offline message.
 // 2.5.0: keeps checking every minute while live too, and switches back to the
@@ -5,6 +12,7 @@
 // 2.6.0: sound. Browsers only autoplay muted, and 2.5.0 also hid the controls, so
 // there was no way to unmute. Now the YouTube controls show, and a "Tap for sound"
 // button over the player unmutes it (via the IFrame API's postMessage commands).
+// 2.6.1: same code, now served from this repo through jsDelivr, not inline.
 (function () {
   var iframe = document.getElementById('livestream-iframe');
   var player = document.querySelector('.livestream-player');

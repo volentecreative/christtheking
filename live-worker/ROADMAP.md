@@ -72,9 +72,8 @@ broadcast was never ended in YouTube Studio, so YouTube still called it live.
 
 **To ship:** `npx wrangler deploy` from `live-worker/` (CTK Cloudflare login);
 register resolver 2.5.0 in Webflow in place of 2.4.0 and publish.
-*(2026-12-20: resolver 2.6.0, which includes 2.5.0, is registered on the
-/livestream page and published. Webflow's inline limit is 2000 characters, so
-it went in minified with `npx terser -c -m --format ascii_only=true`.)*
+*(2026-12-20: shipped as resolver 2.6.x, which includes 2.5.0. It now lives at
+`webflow/registered/livestream-resolver.js` and is served from jsDelivr.)*
 **Also:** turn on **Auto-stop** in YouTube Studio's stream settings.
 
 ---
