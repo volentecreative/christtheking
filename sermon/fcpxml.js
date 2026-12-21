@@ -55,11 +55,18 @@ const assets = Object.entries(files)
 const id = Object.fromEntries(assets.map((a) => [a.key, a.id]));
 
 const { start, duration } = spec;
-const pip = spec.pip ?? { scale: 0.24, x: 70, y: -38 };
+// Positions are offsets of the clip's centre from the frame centre, in percent of
+// frame height (y up); crop is in percent. Defaults match the ffmpeg render:
+// slide cropped above its toolbar, 79%, top-left at 40 px; inset 460 px wide,
+// 32 px from the bottom-right corner.
+const pip = spec.pip ?? { scale: 0.2396, x: 64.63, y: -35.05 };
+const slide = spec.slide ?? { scale: 0.79, x: -14.95, y: 12.73, crop_bottom_pct: 15.5 };
 const connected = [];
 for (const [a, b] of spec.shots) {
   connected.push(
-    `<asset-clip ref="${id.slides}" lane="1" offset="${t(start + a)}" start="${t(start + a)}" duration="${t(b - a)}" name="slides" audioRole="dialogue" enabled="1"><adjust-volume amount="-96dB"/></asset-clip>`,
+    `<asset-clip ref="${id.slides}" lane="1" offset="${t(start + a)}" start="${t(start + a)}" duration="${t(b - a)}" name="slides" audioRole="dialogue" enabled="1">` +
+      `<adjust-crop mode="trim"><trim-rect left="0" right="0" top="0" bottom="${slide.crop_bottom_pct}"/></adjust-crop>` +
+      `<adjust-transform position="${slide.x} ${slide.y}" scale="${slide.scale} ${slide.scale}"/><adjust-volume amount="-96dB"/></asset-clip>`,
     `<asset-clip ref="${id.cam}" lane="2" offset="${t(start + a)}" start="${t(start + a)}" duration="${t(b - a)}" name="speaker inset">` +
       `<adjust-transform position="${pip.x} ${pip.y}" scale="${pip.scale} ${pip.scale}"/><adjust-volume amount="-96dB"/></asset-clip>`
   );
