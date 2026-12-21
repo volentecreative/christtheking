@@ -1,14 +1,44 @@
 {
   "_about": "Broadcast chain for the pulpit mic. Plain ffmpeg filters only (no plugins), so it runs the same locally or in the cloud. Applied in this order. Tune by ear with A/B samples (node sermon/audio.js IN OUT --start s --duration 30, plus --bypass for the raw).",
-  "_history": "2026-12-21 v1 (FFT noise reduction, +2 dB at 3.5 kHz, ffmpeg deesser) sounded like the top end was chopped: the noise reduction gated the air off word tails (-9 dB of HF in quiet frames) and the boost made sibilant peaks 5 dB hotter. The mic is clean, so v2 drops both.",
+  "_history": "2026-12-21 v1 (FFT noise reduction, +2 dB at 3.5 kHz, ffmpeg deesser) sounded like the top end was chopped: the noise reduction gated the air off word tails (-9 dB of HF in quiet frames) and the boost made sibilant peaks 5 dB hotter. The mic is clean, so v2 drops both. v3 (Josh: 'a little more denoise'): spectral denoisers cost word-tail air again, so pauses are lowered with a 6 dB downward expander instead (speech-to-pause gap 27.7 dB vs 25.8 raw, 22.5 v2).",
   "channel": 0,
   "pre_gain_target_lufs": -20,
   "highpass_hz": 80,
   "noise_reduction": null,
   "eq": [
-    { "hz": 250, "q": 1.0, "gain_db": -2, "why": "less boom from the room and podium" }
+    {
+      "hz": 250,
+      "q": 1.0,
+      "gain_db": -2,
+      "why": "less boom from the room and podium"
+    }
   ],
-  "deesser": { "hz": 6500, "q": 1.5, "ratio": 3, "max_cut_db": 6, "attack_ms": 1, "release_ms": 60 },
-  "compressor": { "threshold_db": -24, "ratio": 2.5, "attack_ms": 20, "release_ms": 200, "makeup_db": 0 },
-  "loudness": { "integrated_lufs": -16, "true_peak_db": -1.5, "range_lu": 11 }
+  "deesser": {
+    "hz": 6500,
+    "q": 1.5,
+    "ratio": 3,
+    "max_cut_db": 6,
+    "attack_ms": 1,
+    "release_ms": 60
+  },
+  "expander": {
+    "threshold_db": -42,
+    "ratio": 2,
+    "max_cut_db": 6,
+    "attack_ms": 5,
+    "release_ms": 300,
+    "why": "quiets the room in pauses only; words keep their top end"
+  },
+  "compressor": {
+    "threshold_db": -24,
+    "ratio": 2.5,
+    "attack_ms": 20,
+    "release_ms": 200,
+    "makeup_db": 0
+  },
+  "loudness": {
+    "integrated_lufs": -16,
+    "true_peak_db": -1.5,
+    "range_lu": 11
+  }
 }

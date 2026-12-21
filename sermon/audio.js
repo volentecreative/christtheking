@@ -71,8 +71,17 @@ function measure(o, filter, c) {
 
 export function chainFilter(c, preGainDb) {
   const f = [`volume=${preGainDb.toFixed(2)}dB`, `highpass=f=${c.highpass_hz}`];
+  // Noise reduction, kept gentle: a smoothed spectral gate (afftdn) or
+  // non-local means (anlmdn). Smoothing keeps it from snapping shut on word
+  // tails, which is what made the first chain sound chopped.
   const nr = c.noise_reduction;
-  if (nr) f.push(`afftdn=nr=${nr.reduction_db}:nf=${nr.noise_floor_db}:tn=1`);
+  if (nr?.type === 'nlm') f.push(`anlmdn=s=${nr.strength}:p=${nr.patch_ms / 1000}:r=${nr.research_ms / 1000}`);
+  else if (nr) {
+    f.push(
+      `afftdn=nr=${nr.reduction_db}:nf=${nr.noise_floor_db}:tn=1` +
+        `:gs=${nr.gain_smooth ?? 0}:ad=${nr.adaptivity ?? 0.5}`
+    );
+  }
   for (const b of c.eq || []) f.push(`equalizer=f=${b.hz}:t=q:w=${b.q}:g=${b.gain_db}`);
   // De-esser: a dynamic EQ that listens around the "s" band and cuts that band
   // only while it spikes, so the rest of the top end is left alone.
@@ -81,6 +90,17 @@ export function chainFilter(c, preGainDb) {
     f.push(
       `adynamicequalizer=dfrequency=${d.hz}:dqfactor=${d.q}:tfrequency=${d.hz}:tqfactor=${d.q}` +
         `:mode=cutabove:auto=adaptive:ratio=${d.ratio}:range=${d.max_cut_db}:attack=${d.attack_ms}:release=${d.release_ms}`
+    );
+  }
+  // Downward expander: turns the room down only in the pauses (the
+  // compressor plus final gain would otherwise lift them), so words keep
+  // their full top end. Slow release so it never clips word tails.
+  const x = c.expander;
+  if (x) {
+    const lin = (db) => Math.pow(10, db / 20).toFixed(5);
+    f.push(
+      `agate=threshold=${lin(x.threshold_db)}:ratio=${x.ratio}:range=${lin(-x.max_cut_db)}` +
+        `:attack=${x.attack_ms}:release=${x.release_ms}:knee=4:detection=rms`
     );
   }
   const k = c.compressor;
