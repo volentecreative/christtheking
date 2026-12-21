@@ -1,0 +1,70 @@
+<!-- Structured data for search engines and AI assistants: what this page is (a sermon video + podcast audio), who preached it, which series. Filled from the CMS item. uploadDate uses a fixed 10:00 -06:00 (service time, CST) because Google requires a time and timezone. Creator is the church (speakers have no pages to link to); the preacher is the contributor. The church node is typed Church AND Organization: schema.org files Church under Place, and Google only accepts a Person or Organization as a video's creator. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "VideoObject",
+      "@id": "https://christtheking.build/media/{{wf {&quot;path&quot;:&quot;slug&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}#video",
+      "name": "{{wf {&quot;path&quot;:&quot;name&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}",
+      "description": "{{wf {&quot;path&quot;:&quot;type&quot;,&quot;type&quot;:&quot;Option&quot;\} }} by {{wf {&quot;path&quot;:&quot;speaker-text&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }} at Christ the King Church in Stillwater, Minnesota, on {{wf {&quot;path&quot;:&quot;date&quot;,&quot;transformers&quot;:[{&quot;name&quot;:&quot;date&quot;,&quot;arguments&quot;:[&quot;MMMM D, YYYY&quot;]\}],&quot;type&quot;:&quot;Date&quot;\} }}. The full transcript is on this page.",
+      "genre": "{{wf {&quot;path&quot;:&quot;type&quot;,&quot;type&quot;:&quot;Option&quot;\} }}",
+      "thumbnailUrl": "{{wf {&quot;path&quot;:&quot;thumbnail&quot;,&quot;type&quot;:&quot;ImageRef&quot;\} }}",
+      "uploadDate": "{{wf {&quot;path&quot;:&quot;date&quot;,&quot;transformers&quot;:[{&quot;name&quot;:&quot;date&quot;,&quot;arguments&quot;:[&quot;YYYY-MM-DD&quot;]\}],&quot;type&quot;:&quot;Date&quot;\} }}T10:00:00-06:00",
+      "duration": "PT{{wf {&quot;path&quot;:&quot;duration-seconds&quot;,&quot;type&quot;:&quot;Number&quot;\} }}S",
+      "embedUrl": "https://www.youtube.com/embed/{{wf {&quot;path&quot;:&quot;youtube-video-id&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}",
+      "url": "https://christtheking.build/media/{{wf {&quot;path&quot;:&quot;slug&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}",
+      "sameAs": "{{wf {&quot;path&quot;:&quot;video-url&quot;,&quot;type&quot;:&quot;Link&quot;\} }}",
+      "inLanguage": "en",
+      "isFamilyFriendly": true,
+      "creator": { "@id": "https://christtheking.build/#church" },
+      "contributor": { "@type": "Person", "name": "{{wf {&quot;path&quot;:&quot;speaker-text&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}" },
+      "isPartOf": { "@type": "CreativeWorkSeries", "name": "{{wf {&quot;path&quot;:&quot;series:name&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}" },
+      "associatedMedia": { "@type": "AudioObject", "contentUrl": "{{wf {&quot;path&quot;:&quot;audio-url&quot;,&quot;type&quot;:&quot;Link&quot;\} }}", "encodingFormat": "audio/mpeg" },
+      "publisher": { "@id": "https://christtheking.build/#church" }
+    },
+    {
+      "@type": ["Church", "Organization"],
+      "@id": "https://christtheking.build/#church",
+      "name": "Christ the King Church",
+      "url": "https://christtheking.build",
+      "address": { "@type": "PostalAddress", "addressLocality": "Stillwater", "addressRegion": "MN", "addressCountry": "US" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Sermons & Media", "item": "https://christtheking.build/media" },
+        { "@type": "ListItem", "position": 2, "name": "{{wf {&quot;path&quot;:&quot;name&quot;,&quot;type&quot;:&quot;PlainText&quot;\} }}" }
+      ]
+    }
+  ]
+}
+</script>
+<!-- Tidies the markup above, which head code can't do itself: Webflow HTML-escapes CMS values (God&#39;s, &amp; in audio links) and can't skip empty fields (no series, no audio). Decodes every string and drops empty values and objects left with nothing in them. Google reads structured data after running scripts. -->
+<script>
+(function () {
+  var s = document.querySelector('script[type="application/ld+json"]');
+  if (!s) return;
+  var t = document.createElement('textarea');
+  function clean(v) {
+    if (typeof v === 'string') {
+      t.innerHTML = v;
+      v = t.value;
+      return /^(PTS|T10:|https:\/\/www\.youtube\.com\/embed\/$|https:\/\/christtheking\.build\/media\/(#video)?$)/.test(v) ? '' : v;
+    }
+    if (Array.isArray(v)) return v.map(clean).filter(function (x) { return x !== '' && x !== null; });
+    if (v && typeof v === 'object') {
+      var o = {}, keep = false;
+      for (var k in v) {
+        var c = clean(v[k]);
+        if (c === '' || c === null) continue;
+        o[k] = c;
+        if ((k.charAt(0) !== '@' && k !== 'encodingFormat') || k === '@graph') keep = true;
+      }
+      return keep || (o['@id'] && !o['@type']) ? o : null;
+    }
+    return v;
+  }
+  try { s.textContent = JSON.stringify(clean(JSON.parse(s.textContent))); } catch (e) {}
+})();
+</script>

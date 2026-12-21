@@ -8,6 +8,7 @@
  *                  and audio once an episode matches
  *   3. Podcast   → Apple / Spotify links
  *   4. Speakers  → speaker-text follows speaker-s
+ *   5. Markup    → flags live items missing what the page's video markup needs
  *
  * Transcripts are not here: captions need more than read-only YouTube access.
  * They come from local Whisper (import-transcripts.js).
@@ -23,6 +24,7 @@ import {
   slugify,
   uniqueSlug,
 } from '../../lib/parse.js';
+import { markupGaps } from '../../lib/markup.js';
 import { fetchApple, fetchSpotify, matchEpisodes, planPodcastPatch, spotifyLinks } from '../../lib/podcast.js';
 import { preferWebp } from '../../lib/thumbnail.js';
 import {
@@ -66,7 +68,7 @@ export async function runSync(env, { dryRun = false } = {}) {
     lines.push(m);
     console.log(m);
   };
-  const summary = { created: 0, filled: 0, upgraded: 0, podcast: 0, speakers: 0, review: 0, failed: 0 };
+  const summary = { created: 0, filled: 0, upgraded: 0, podcast: 0, speakers: 0, review: 0, markup: 0, failed: 0 };
   const now = new Date().toISOString();
   const ids = {
     media: env.MEDIA_COLLECTION_ID,
@@ -263,11 +265,19 @@ export async function runSync(env, { dryRun = false } = {}) {
     if (await write(item, { 'speaker-text': w.to }, w.title)) summary.speakers++;
   }
 
+  // --- 5. Search markup --------------------------------------------------
+  log('\n[Search markup]');
+  const gaps = markupGaps(mediaItems);
+  for (const g of gaps) log(`  ! ${g.name} (/media/${g.slug}) is missing ${g.missing.join(', ')}`);
+  if (!gaps.length) log('  every live item has a thumbnail, YouTube ID, duration and date');
+  summary.markup = gaps.length;
+
   const verb = dryRun ? 'would be ' : '';
   log(
     `\nDone: ${summary.created} ${verb}created, ${summary.filled} ${verb}filled from YouTube, ` +
       `${summary.upgraded} ${verb}upgraded to Transistor, ${summary.podcast} podcast, ` +
-      `${summary.speakers} speaker-text, ${summary.review} for review, ${summary.failed} failed`
+      `${summary.speakers} speaker-text, ${summary.review} for review, ${summary.markup} missing search markup, ${summary.failed} failed`
   );
-  return { ok: summary.failed === 0, dryRun, summary, lines };
+  // Missing markup fields count as not-ok so the alert email goes out (once).
+  return { ok: summary.failed === 0 && summary.markup === 0, dryRun, summary, lines };
 }
