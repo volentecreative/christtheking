@@ -3,7 +3,7 @@
 
 Samples a frame every STEP seconds, then computes ONE correction for the whole
 segment (no frame-to-frame changes, so nothing pumps):
-  white balance  gray-world on near-neutral pixels, capped at +-3% per channel
+  white balance  gray-world on near-neutral surfaces, capped at +-10% per channel
   levels         darkest 0.5% to black, brightest 0.5% to white (broadcast
                  16-235 once encoded), stretch capped so it never clips hard
   exposure       midtone gamma so the speaker's face (YuNet face detector)
@@ -47,13 +47,16 @@ def luma(rgb):
 def main():
     path, start, duration = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
     imgs = frames(path, start, duration)
-    f = imgs.astype(np.float32) / 255
+    f = imgs[:, ::2, ::2].astype(np.float64) / 255  # every other pixel is plenty for statistics
 
     # white balance from near-neutral, mid-brightness pixels
     mx, mn = f.max(-1), f.min(-1)
-    neutral = ((mx - mn) < 0.08) & (mx > 0.2) & (mx < 0.9)
+    # near-neutral surfaces (screen, gray clothing, trim) including ones a
+    # colour cast has tinted; balanced fully back to gray
+    neutral = ((mx - mn) < 0.20) & (f.mean(-1) > 0.25) & (mx < 0.97)
     means = f[neutral].mean(0) if neutral.sum() > 1000 else np.ones(3)
-    gains = np.clip(means[1] / means, 0.97, 1.03)
+    gains = np.clip(means.mean() / means, 0.90, 1.10)
+    gains /= gains[1]
     f = np.clip(f * gains, 0, 1)
 
     y = luma(f)
@@ -63,7 +66,8 @@ def main():
     # faces: largest confident face per sampled frame, luma of its central area
     det = cv2.FaceDetectorYN.create(MODEL, '', (W, H), 0.8)
     face_y = []
-    for img, yy in zip(imgs, y):
+    for img in imgs:
+        yy = luma(np.clip(img.astype(np.float32) / 255 * gains, 0, 1))
         _, faces = det.detect(cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
         if faces is None:
             continue
@@ -86,7 +90,7 @@ def main():
         v = leveled(x) if x > black else 0.0
         pts.append(f'{x:.3f}/{min(1.0, v ** gamma):.3f}')
 
-    hsv = cv2.cvtColor((np.clip(f, 0, 1) * 255).astype(np.uint8).reshape(-1, W, 3), cv2.COLOR_RGB2HSV)
+    hsv = cv2.cvtColor((np.clip(f, 0, 1) * 255).astype(np.uint8).reshape(-1, W // 2, 3), cv2.COLOR_RGB2HSV)
     s, v = hsv[..., 1].astype(np.float32) / 255, hsv[..., 2]
     sat = float(np.median(s[v > 40]))
     sat_factor = float(np.clip(SAT_TARGET / max(sat, 1e-3), 0.9, 1.35))

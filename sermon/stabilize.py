@@ -10,8 +10,9 @@ deep enough for that bump (capped at MAX_MARGIN px per edge, about 6% zoom),
 and eases back out over RAMP seconds after. Stretches listed in SKIP.json
 (slide shots, where the speaker is a small inset) are not tracked or corrected.
 
-Usage: python3 sermon/stabilize.py CAM.mp4 START DURATION OUT.cmd [SKIP.json]
-Render with: -vf "sendcmd=f=OUT.cmd,crop=w=iw:h=ih:x=0:y=0,scale=1920:1080"
+Usage: python3 sermon/stabilize.py CAM.mp4 START DURATION OUT [SKIP.json]
+Writes OUT.filter (the ffmpeg filter chain for the camera), OUT.cmd and
+OUT.shake.npy (tracking, reused on re-runs).
 Needs numpy.
 """
 import json
@@ -24,6 +25,7 @@ FPS = 30
 SMOOTH = 2  # s
 MIN_SHAKE = 4  # px
 MAX_MARGIN = 32  # px per edge
+PAD = 64  # px, room for the shake shift before the zoom hides it
 RAMP = 10  # s
 HALF_W, HALF_H = 960, 540
 # x, y, w, h at half resolution: lower wall and screen edges on both sides,
@@ -84,7 +86,13 @@ def main():
         if a > t:
             spans.append((t, a))
         t = max(t, b)
-    shake = np.zeros((n, 2))
+    cache = out + '.shake.npy'
+    try:
+        shake = np.load(cache)
+        assert len(shake) == n
+        spans = []
+    except (OSError, AssertionError):
+        shake = np.zeros((n, 2))
     k = int(FPS * SMOOTH)
     for a, b in spans:
         i0, i1 = int(round(a * FPS)), min(n, int(round(b * FPS)))
@@ -93,6 +101,7 @@ def main():
         kernel = np.ones(2 * k + 1) / (2 * k + 1)
         slow = np.stack([np.convolve(padded[:, i], kernel, mode='same')[k:-k] for i in range(2)], 1)
         shake[i0:i0 + len(path_px)] = path_px - slow
+    np.save(cache, shake)
     need = np.abs(shake).max(1)
     need = np.where(need >= MIN_SHAKE, np.minimum(need, MAX_MARGIN), 0)
     # margin(t) = max over bumps of need * (1 - distance / RAMP): eases in and out
@@ -102,24 +111,53 @@ def main():
         w = 1 - d / r
         margin[d:] = np.maximum(margin[d:], need[:-d] * w)
         margin[:-d] = np.maximum(margin[:-d], need[d:] * w)
-    margin = (np.ceil(margin / 2) * 2).astype(int)  # vertical, even for 4:2:0 chroma
-    margin_x = (np.round(margin * 16 / 9 / 2) * 2).astype(int)  # keep 16:9
-    limit = np.stack([margin_x, margin], 1)
+    # Zoom: a smooth curve of the margin over time, simplified to a few
+    # breakpoints and applied with sub-pixel interpolation (perspective), so it
+    # glides instead of stepping a pixel at a time.
+    pts = simplify(margin, 0.25)
+    margin = np.interp(np.arange(n), pts[:, 0], pts[:, 1])
+    limit = np.stack([np.floor(margin * 16 / 9), np.floor(margin)], 1)
     corr = np.clip(shake, -limit, limit).round().astype(int)
+    # Shake: whole-pixel shifts at a constant frame size (pad, then a moving crop)
     last = None
-    with open(out, 'w') as f:
+    with open(out + '.cmd', 'w') as f:
         for i in range(n):
-            m, mx, (dx, dy) = margin[i], margin_x[i], corr[i]
-            cmd = (1920 - 2 * mx, 1080 - 2 * m, mx + dx, m + dy)
-            if cmd != last:
+            dx, dy = corr[i]
+            if (dx, dy) != last:
                 # half a frame early, so each crop is in place when its frame arrives
-                f.write(f'{max(0.0, (i - 0.5) / FPS):.4f} crop w {cmd[0]}, crop h {cmd[1]}, crop x {cmd[2]}, crop y {cmd[3]};\n')
-                last = cmd
-    zoomed = (margin > 0).mean() * 100
-    print(f'{n} frames: zoomed {zoomed:.0f}% of the time, deepest {margin.max()} px '
-          f'({1080 / (1080 - 2 * margin.max()) * 100 - 100:.1f}% zoom), '
+                f.write(f'{max(0.0, (i - 0.5) / FPS):.4f} crop x {PAD + dx}, crop y {PAD + dy};\n')
+                last = (dx, dy)
+    my = '+'.join(
+        f'gte(in,{int(a)})*lt(in,{int(b)})*({ma:.3f}+{(mb - ma) / (b - a):.6f}*(in-{int(a)}))'
+        for (a, ma), (b, mb) in zip(pts[:-1], pts[1:]) if ma > 0 or mb > 0) or '0'
+    my = f'({my})'
+    mx = f'{my}*16/9'
+    persp = (f"perspective=x0='{mx}':y0='{my}':x1='W-{mx}':y1='{my}':x2='{mx}':y2='H-{my}':"
+             f"x3='W-{mx}':y3='H-{my}':interpolation=cubic:eval=frame")
+    with open(out + '.filter', 'w') as f:
+        f.write(f'pad=iw+{2 * PAD}:ih+{2 * PAD}:{PAD}:{PAD},sendcmd=f={out}.cmd,crop=iw-{2 * PAD}:ih-{2 * PAD}:{PAD}:{PAD},{persp}')
+    deepest = margin.max()
+    print(f'{n} frames: zoomed {(margin > 0.01).mean() * 100:.0f}% of the time, deepest {deepest:.1f} px '
+          f'({1080 / (1080 - 2 * deepest) * 100 - 100:.1f}% zoom), {len(pts)} zoom breakpoints, '
           f'{int((np.abs(shake) > MAX_MARGIN).any(1).sum())} frames past the cap', file=sys.stderr)
 
+
+def simplify(y, tol):
+    """Ramer-Douglas-Peucker: the fewest (frame, value) points within tol of y."""
+    keep = {0, len(y) - 1}
+    stack = [(0, len(y) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        xs = np.arange(a + 1, b)
+        line = y[a] + (y[b] - y[a]) * (xs - a) / (b - a)
+        i = int(np.argmax(np.abs(y[a + 1:b] - line)))
+        if abs(y[a + 1 + i] - line[i]) > tol:
+            keep.add(a + 1 + i)
+            stack += [(a, a + 1 + i), (a + 1 + i, b)]
+    idx = sorted(keep)
+    return np.array([[i, y[i]] for i in idx])
 
 if __name__ == '__main__':
     main()
