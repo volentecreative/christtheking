@@ -127,10 +127,16 @@ def main():
                 # half a frame early, so each crop is in place when its frame arrives
                 f.write(f'{max(0.0, (i - 0.5) / FPS):.4f} crop x {PAD + dx}, crop y {PAD + dy};\n')
                 last = (dx, dy)
-    my = '+'.join(
-        f'gte(in,{int(a)})*lt(in,{int(b)})*({ma:.3f}+{(mb - ma) / (b - a):.6f}*(in-{int(a)}))'
-        for (a, ma), (b, mb) in zip(pts[:-1], pts[1:]) if ma > 0 or mb > 0) or '0'
-    my = f'({my})'
+    segs = [(int(a), int(b), ma, (mb - ma) / (b - a)) for (a, ma), (b, mb) in zip(pts[:-1], pts[1:])]
+
+    def tree(lo, hi):  # balanced if-tree: ffmpeg's expression parser fails on long flat sums
+        if hi - lo == 1:
+            a, _, ma, slope = segs[lo]
+            return f'({ma:.3f}+{slope:.6f}*(in-{a}))' if ma or slope else '0'
+        mid = (lo + hi) // 2
+        return f'if(lt(in,{segs[mid][0]}),{tree(lo, mid)},{tree(mid, hi)})'
+
+    my = f'max(0,{tree(0, len(segs))})' if segs else '0'
     mx = f'{my}*16/9'
     persp = (f"perspective=x0='{mx}':y0='{my}':x1='W-{mx}':y1='{my}':x2='{mx}':y2='H-{my}':"
              f"x3='W-{mx}':y3='H-{my}':interpolation=cubic:eval=frame")
