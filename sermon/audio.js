@@ -4,8 +4,8 @@
  *
  * Applies sermon/audio-chain.json with plain ffmpeg filters (no plugins), so
  * the same command runs on this Mac or a cloud box:
- *   mono -> pre-gain to a fixed level -> high-pass -> noise reduction -> EQ
- *   -> de-esser -> compressor -> two-pass loudness normalize (-16 LUFS, -1.5 dBTP)
+ *   mono -> pre-gain to a fixed level -> high-pass -> [noise reduction] -> EQ
+ *   -> de-esser -> compressor -> gain + true-peak limiter (-16 LUFS, -1.5 dBTP)
  *
  * The pre-gain step measures each recording first, so the compressor sees the
  * same level every week no matter how hot Andrew's mic was set.
@@ -74,8 +74,15 @@ export function chainFilter(c, preGainDb) {
   const nr = c.noise_reduction;
   if (nr) f.push(`afftdn=nr=${nr.reduction_db}:nf=${nr.noise_floor_db}:tn=1`);
   for (const b of c.eq || []) f.push(`equalizer=f=${b.hz}:t=q:w=${b.q}:g=${b.gain_db}`);
+  // De-esser: a dynamic EQ that listens around the "s" band and cuts that band
+  // only while it spikes, so the rest of the top end is left alone.
   const d = c.deesser;
-  if (d) f.push(`deesser=i=${d.intensity}:m=${d.max_reduction}:f=${d.frequency}`);
+  if (d) {
+    f.push(
+      `adynamicequalizer=dfrequency=${d.hz}:dqfactor=${d.q}:tfrequency=${d.hz}:tqfactor=${d.q}` +
+        `:mode=cutabove:auto=adaptive:ratio=${d.ratio}:range=${d.max_cut_db}:attack=${d.attack_ms}:release=${d.release_ms}`
+    );
+  }
   const k = c.compressor;
   if (k) {
     const lin = (db) => Math.pow(10, db / 20).toFixed(5);

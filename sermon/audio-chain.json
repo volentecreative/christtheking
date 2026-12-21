@@ -1,14 +1,14 @@
 {
-  "_about": "Broadcast chain for the pulpit mic. Plain ffmpeg filters only (no plugins), so it runs the same locally or in the cloud. Applied in this order. Tune by ear with: node sermon/audio.js --sample.",
+  "_about": "Broadcast chain for the pulpit mic. Plain ffmpeg filters only (no plugins), so it runs the same locally or in the cloud. Applied in this order. Tune by ear with A/B samples (node sermon/audio.js IN OUT --start s --duration 30, plus --bypass for the raw).",
+  "_history": "2026-12-21 v1 (FFT noise reduction, +2 dB at 3.5 kHz, ffmpeg deesser) sounded like the top end was chopped: the noise reduction gated the air off word tails (-9 dB of HF in quiet frames) and the boost made sibilant peaks 5 dB hotter. The mic is clean, so v2 drops both.",
   "channel": 0,
   "pre_gain_target_lufs": -20,
   "highpass_hz": 80,
-  "noise_reduction": { "reduction_db": 10, "noise_floor_db": -50 },
+  "noise_reduction": null,
   "eq": [
-    { "hz": 250, "q": 1.0, "gain_db": -2, "why": "less boom from the room and podium" },
-    { "hz": 3500, "q": 1.0, "gain_db": 2, "why": "consonant clarity" }
+    { "hz": 250, "q": 1.0, "gain_db": -2, "why": "less boom from the room and podium" }
   ],
-  "deesser": { "intensity": 0.4, "max_reduction": 0.5, "frequency": 0.5 },
-  "compressor": { "threshold_db": -24, "ratio": 3, "attack_ms": 10, "release_ms": 150, "makeup_db": 0 },
+  "deesser": { "hz": 6500, "q": 1.5, "ratio": 3, "max_cut_db": 6, "attack_ms": 1, "release_ms": 60 },
+  "compressor": { "threshold_db": -24, "ratio": 2.5, "attack_ms": 20, "release_ms": 200, "makeup_db": 0 },
   "loudness": { "integrated_lufs": -16, "true_peak_db": -1.5, "range_lu": 11 }
 }
