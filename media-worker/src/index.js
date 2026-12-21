@@ -8,7 +8,8 @@
  *
  * A scheduled run that fails emails ALERT_EMAILS once, and again when runs
  * recover; so does a 36-hour gap with no good run (a run cut off for CPU can't
- * report itself). Logic: src/sync.js. Secrets: WEBFLOW_API_TOKEN, TRANSISTOR_API_KEY,
+ * report itself), and so does a live sermon missing a field its search markup
+ * needs (thumbnail, YouTube ID, duration, date). Logic: src/sync.js. Secrets: WEBFLOW_API_TOKEN, TRANSISTOR_API_KEY,
  * SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, RUN_KEY.
  */
 
@@ -52,7 +53,12 @@ async function alertOnChange(env, record) {
   const now = record.ok ? 'ok' : 'failing';
   if (was === now) return;
   await env.SYNC.put('alert_state', now);
-  const subject = record.ok ? 'CTK media sync recovered' : 'CTK media sync failed';
+  const markupOnly = !record.ok && record.summary && !record.summary.failed && record.summary.markup;
+  const subject = record.ok
+    ? 'CTK media sync recovered'
+    : markupOnly
+      ? 'CTK sermon pages missing search fields'
+      : 'CTK media sync failed';
   const text = `${subject} at ${record.at}.\n\n${record.lines.slice(-40).join('\n')}`;
   for (const to of String(env.ALERT_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean)) {
     try {
