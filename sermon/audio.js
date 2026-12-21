@@ -69,17 +69,20 @@ function measure(o, filter, c) {
   return loudnormJson(err);
 }
 
-export function chainFilter(c, preGainDb) {
+export function chainFilter(c, preGainDb, quietAt) {
   const f = [`volume=${preGainDb.toFixed(2)}dB`, `highpass=f=${c.highpass_hz}`];
-  // Noise reduction, kept gentle: a smoothed spectral gate (afftdn) or
-  // non-local means (anlmdn). Smoothing keeps it from snapping shut on word
-  // tails, which is what made the first chain sound chopped.
+  // Noise reduction that runs continuously (no gating):
+  //  rnn     RNNoise, a small speech denoising network, blended with the dry
+  //          signal by `mix` (0 = off, 1 = fully denoised).
+  //  profile spectral subtraction of a noise print learned from the quietest
+  //          half second near the start (quietAt), held fixed: no tracking,
+  //          so it can't pump or chop word tails.
   const nr = c.noise_reduction;
-  if (nr?.type === 'nlm') f.push(`anlmdn=s=${nr.strength}:p=${nr.patch_ms / 1000}:r=${nr.research_ms / 1000}`);
-  else if (nr) {
+  if (nr?.type === 'rnn') f.push(`arnndn=m='${join(here, nr.model)}':mix=${nr.mix}`);
+  else if (nr?.type === 'profile' && quietAt != null) {
     f.push(
-      `afftdn=nr=${nr.reduction_db}:nf=${nr.noise_floor_db}:tn=1` +
-        `:gs=${nr.gain_smooth ?? 0}:ad=${nr.adaptivity ?? 0.5}`
+      `asendcmd=c='${quietAt.toFixed(2)} afftdn@nr sample_noise start; ${(quietAt + 0.5).toFixed(2)} afftdn@nr sample_noise stop'`,
+      `afftdn@nr=nr=${nr.reduction_db}:nf=-60:gs=${nr.gain_smooth ?? 8}`
     );
   }
   for (const b of c.eq || []) f.push(`equalizer=f=${b.hz}:t=q:w=${b.q}:g=${b.gain_db}`);
@@ -111,6 +114,21 @@ export function chainFilter(c, preGainDb) {
   return f.join(',');
 }
 
+/** Start (s) of the quietest half second in the first fifth of the input. */
+function quietest(o) {
+  const err = ffmpeg([...inputArgs(o), '-af',
+    'pan=mono|c0=c0,asetnsamples=4800,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,' +
+      'ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-']);
+  const rms = [...err.matchAll(/RMS_level=(-?[0-9.]+|-inf)/g)].map((m) => (m[1] === '-inf' ? -200 : Number(m[1])));
+  const span = Math.max(5, Math.floor(rms.length / 5));
+  let best = 0, bestSum = Infinity;
+  for (let i = 0; i + 5 <= span; i++) {
+    const sum = rms.slice(i, i + 5).reduce((a, b) => a + b, 0);
+    if (sum < bestSum && rms.slice(i, i + 5).every((v) => v > -150)) { bestSum = sum; best = i; }
+  }
+  return best * 0.1;
+}
+
 function main() {
   const o = parseArgs(process.argv.slice(2));
   const c = JSON.parse(readFileSync(o.config, 'utf8'));
@@ -118,7 +136,8 @@ function main() {
 
   const raw = measure(o, mono, c);
   const preGain = c.pre_gain_target_lufs - Number(raw.input_i);
-  const chain = o.bypass ? mono : `${mono},${chainFilter(c, preGain)}`;
+  const quietAt = c.noise_reduction?.type === 'profile' ? quietest(o) : null;
+  const chain = o.bypass ? mono : `${mono},${chainFilter(c, preGain, quietAt)}`;
 
   // Measure the processed signal, gain it to the loudness target, then a
   // brickwall limiter holds the true-peak ceiling. This lands on both targets
