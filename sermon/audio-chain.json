@@ -1,0 +1,14 @@
+{
+  "_about": "Broadcast chain for the pulpit mic. Plain ffmpeg filters only (no plugins), so it runs the same locally or in the cloud. Applied in this order. Tune by ear with: node sermon/audio.js --sample.",
+  "channel": 0,
+  "pre_gain_target_lufs": -20,
+  "highpass_hz": 80,
+  "noise_reduction": { "reduction_db": 10, "noise_floor_db": -50 },
+  "eq": [
+    { "hz": 250, "q": 1.0, "gain_db": -2, "why": "less boom from the room and podium" },
+    { "hz": 3500, "q": 1.0, "gain_db": 2, "why": "consonant clarity" }
+  ],
+  "deesser": { "intensity": 0.4, "max_reduction": 0.5, "frequency": 0.5 },
+  "compressor": { "threshold_db": -24, "ratio": 3, "attack_ms": 10, "release_ms": 150, "makeup_db": 0 },
+  "loudness": { "integrated_lufs": -16, "true_peak_db": -1.5, "range_lu": 11 }
+}
