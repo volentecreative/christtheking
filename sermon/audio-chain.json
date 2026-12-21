@@ -1,39 +1,19 @@
 {
   "_about": "Broadcast chain for the pulpit mic. Plain ffmpeg filters only (no plugins), so it runs the same locally or in the cloud. Applied in this order. Tune by ear with A/B samples (node sermon/audio.js IN OUT --start s --duration 30, plus --bypass for the raw).",
-  "_history": "2026-12-21 v1 (FFT noise reduction, +2 dB at 3.5 kHz, ffmpeg deesser) sounded like the top end was chopped: the noise reduction gated the air off word tails (-9 dB of HF in quiet frames) and the boost made sibilant peaks 5 dB hotter. The mic is clean, so v2 drops both. v3 (Josh: 'a little more denoise'): spectral denoisers cost word-tail air again, so pauses are lowered with a 6 dB downward expander instead (speech-to-pause gap 27.7 dB vs 25.8 raw, 22.5 v2). v4 (Josh: the expander 'just sounds like a gate', attack too slow): expander off; real denoise via RNNoise (arnndn, GregorR somnolent-hogwash speech model, uncopyrighted per its repo) at 75% mix. A fixed noise-print mode (type 'profile') is also available.",
+  "_history": "2026-12-21 v1 (FFT noise reduction, +2 dB at 3.5 kHz, ffmpeg deesser) sounded like the top end was chopped: the noise reduction gated the air off word tails (-9 dB of HF in quiet frames) and the boost made sibilant peaks 5 dB hotter. The mic is clean, so v2 drops both. v3 (Josh: 'a little more denoise'): spectral denoisers cost word-tail air again, so pauses are lowered with a 6 dB downward expander instead (speech-to-pause gap 27.7 dB vs 25.8 raw, 22.5 v2). v4 (Josh: the expander 'just sounds like a gate', attack too slow): expander off; real denoise via RNNoise (arnndn, GregorR somnolent-hogwash speech model, uncopyrighted per its repo) at 75% mix. A fixed noise-print mode (type 'profile') is also available. v5 (2026-12-21): Josh preferred Adobe Podcast Enhance Speech at 10% ('public speaking, not podcast'). Measured against his Adobe renders: Adobe leaves tone within 1 dB of raw and dynamics unchanged, and only drops the pauses. Best fit = RNNoise 100% with no EQ, no de-esser (it was darkening 4-12 kHz by 4-8 dB), no compressor. Stacking a noise print overshot. Score with scratch score.py-style metrics: pause gap, word-tail air, octave-band tone vs the Adobe render.",
   "channel": 0,
   "pre_gain_target_lufs": -20,
   "highpass_hz": 80,
   "noise_reduction": {
     "type": "rnn",
     "model": "models/sh.rnnn",
-    "mix": 0.75,
-    "why": "RNNoise speech model, 75% wet; runs continuously, no gating"
+    "mix": 1.0,
+    "why": "matches Adobe Enhance Speech at 10%: pauses down, tone untouched"
   },
-  "eq": [
-    {
-      "hz": 250,
-      "q": 1.0,
-      "gain_db": -2,
-      "why": "less boom from the room and podium"
-    }
-  ],
-  "deesser": {
-    "hz": 6500,
-    "q": 1.5,
-    "ratio": 3,
-    "max_cut_db": 6,
-    "attack_ms": 1,
-    "release_ms": 60
-  },
+  "eq": [],
+  "deesser": null,
   "expander": null,
-  "compressor": {
-    "threshold_db": -24,
-    "ratio": 2.5,
-    "attack_ms": 20,
-    "release_ms": 200,
-    "makeup_db": 0
-  },
+  "compressor": null,
   "loudness": {
     "integrated_lufs": -16,
     "true_peak_db": -1.5,
