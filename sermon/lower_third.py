@@ -14,6 +14,7 @@ hold, then everything eases out together.
 import argparse
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -32,7 +33,9 @@ HOLD = 6.0                      # seconds fully on screen
 IN, OUT = 1.1, 0.6
 
 
-ROLES = {k: v for k, v in json.loads((HERE / 'team-roles.json').read_text()).items() if not k.startswith('_')}
+# Site titles, trimmed for the screen: "Deacon for A/V" shows as "Deacon".
+ROLES = {k: re.sub(r'\s+for\s+.*$', '', v) for k, v in json.loads((HERE / 'team-roles.json').read_text()).items()
+         if not k.startswith('_')}
 
 
 def ease_out(t):
