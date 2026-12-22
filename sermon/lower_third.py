@@ -27,7 +27,9 @@ W, H, FPS = 1920, 1080, 30
 GOLD = (205, 170, 102, 255)
 BONE = (235, 234, 230)
 TITLE_FONT = os.environ.get('CTK_TITLE_FONT', str(Path.home() / 'Library/Fonts/Tiller-Bold.otf'))
-LINE_FONT = str(HERE / 'assets/fonts/SourceSerif4-Regular.ttf')
+# Line two matches the site's eyebrow style: JetBrains Mono Medium, uppercase, 0.08em tracking.
+LINE_FONT = str(HERE / 'assets/fonts/JetBrainsMono-Medium.ttf')
+LINE_SIZE, LINE_TRACK = 24, 0.08
 X, BASE = 110, H - 118          # left edge of the rule, bottom of the block
 HOLD = 6.0                      # seconds fully on screen
 IN, OUT = 1.1, 0.6
@@ -51,9 +53,9 @@ def ease_in(t):
 class LowerThird:
     def __init__(self, speaker, line=None):
         self.speaker = speaker
-        self.line = line if line is not None else ROLES.get(speaker, '')
-        self.text_w = max(typeset.width(speaker, TITLE_FONT, 56), typeset.width(self.line, LINE_FONT, 31))
-        self.rule_h = 104 if self.line else 62
+        self.line = (line if line is not None else ROLES.get(speaker, '')).upper()
+        self.text_w = max(typeset.width(speaker, TITLE_FONT, 56), typeset.width(self.line, LINE_FONT, LINE_SIZE, LINE_TRACK))
+        self.rule_h = 76 if self.line else 62
         # Baselines: with two lines the name's capitals start at the top of the rule and line two
         # sits on its bottom; a name alone is centred on the rule by its cap height.
         cap = typeset.cap_height(TITLE_FONT, 56)
@@ -90,15 +92,15 @@ class LowerThird:
 
         shift = -14 * leave
         tx = X + 28
-        for prog, text, font, size, y, color in (
-            (name, self.speaker, TITLE_FONT, 56, self.name_baseline, (255, 255, 255)),
-            (line, self.line, LINE_FONT, 31, BASE, BONE),
+        for prog, text, font, size, track, y, color in (
+            (name, self.speaker, TITLE_FONT, 56, 0.0, self.name_baseline, (255, 255, 255)),
+            (line, self.line, LINE_FONT, LINE_SIZE, LINE_TRACK, BASE, BONE),
         ):
             a = prog * (1 - leave)
             if a <= 0 or not text:
                 continue
             layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),), 'ls')
+            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),), 'ls', track)
             img = Image.alpha_composite(img, layer)
         return img
 
