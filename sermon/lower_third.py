@@ -51,6 +51,11 @@ class LowerThird:
         self.line = line if line is not None else ROLES.get(speaker, '')
         self.text_w = max(typeset.width(speaker, TITLE_FONT, 56), typeset.width(self.line, LINE_FONT, 31))
         self.rule_h = 104 if self.line else 62
+        # Baselines: with two lines the name's capitals start at the top of the rule and line two
+        # sits on its bottom; a name alone is centred on the rule by its cap height.
+        cap = typeset.cap_height(TITLE_FONT, 56)
+        top = BASE - self.rule_h
+        self.name_baseline = top + cap if self.line else top + (self.rule_h + cap) / 2
         # Soft shade behind the block so white text reads on any background.
         shade = Image.new('L', (W, H), 0)
         ImageDraw.Draw(shade).rounded_rectangle(
@@ -83,14 +88,14 @@ class LowerThird:
         shift = -14 * leave
         tx = X + 28
         for prog, text, font, size, y, color in (
-            (name, self.speaker, TITLE_FONT, 56, BASE - self.rule_h - 2, (255, 255, 255)),
-            (line, self.line, LINE_FONT, 31, BASE - 38, BONE),
+            (name, self.speaker, TITLE_FONT, 56, self.name_baseline, (255, 255, 255)),
+            (line, self.line, LINE_FONT, 31, BASE, BONE),
         ):
             a = prog * (1 - leave)
             if a <= 0 or not text:
                 continue
             layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),))
+            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),), 'ls')
             img = Image.alpha_composite(img, layer)
         return img
 

@@ -35,12 +35,16 @@ def _shape(text, path, size):
     return placed, x
 
 
+def cap_height(path, size):
+    return -pil_font(path, size).getbbox('H', anchor='ls')[1]
+
+
 def width(text, path, size):
     return _shape(text, path, size)[1]
 
 
-def draw(d, xy, text, path, size, fill):
+def draw(d, xy, text, path, size, fill, anchor='la'):
     x0, y = xy
     font = pil_font(path, size)
     for cluster, x in _shape(text, path, size)[0]:
-        d.text((x0 + x, y), text[cluster], font=font, fill=fill)
+        d.text((x0 + x, y), text[cluster], font=font, fill=fill, anchor=anchor)
