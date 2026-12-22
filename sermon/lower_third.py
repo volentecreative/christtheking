@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Animated speaker lower third, rendered as a transparent clip and burned into a video.
 
-    lower_third.py clip  --speaker "Andy Naselli" --line "The Serpent-Striking Seed of the Woman" -o lt.mov
-    lower_third.py burn  VIDEO --at 4 --speaker ... --line ... -o out.mp4
+    lower_third.py clip  --speaker "Andy Naselli" -o lt.mov
+    lower_third.py burn  VIDEO --at 4 --speaker "Cole Johnson" -o out.mp4
+
+Line one is the speaker's name; line two is their title from team-roles.json (the site's Team
+Members collection). Speakers without a title get the name alone. --line overrides line two.
 
 The clip is 1920x1080 with alpha (QuickTime Animation), so it also drops onto a Resolve timeline.
 Motion: a gold rule grows, the name and the second line ease in from the left a beat apart,
 hold, then everything eases out together.
 """
 import argparse
+import json
 import os
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
+
+import typeset
 
 HERE = Path(__file__).parent
 W, H, FPS = 1920, 1080, 30
@@ -24,6 +30,9 @@ LINE_FONT = str(HERE / 'assets/fonts/SourceSerif4-Regular.ttf')
 X, BASE = 110, H - 118          # left edge of the rule, bottom of the block
 HOLD = 6.0                      # seconds fully on screen
 IN, OUT = 1.1, 0.6
+
+
+ROLES = {k: v for k, v in json.loads((HERE / 'team-roles.json').read_text()).items() if not k.startswith('_')}
 
 
 def ease_out(t):
@@ -37,13 +46,11 @@ def ease_in(t):
 
 
 class LowerThird:
-    def __init__(self, speaker, line):
-        self.name_font = ImageFont.truetype(TITLE_FONT, 56)
-        self.line_font = ImageFont.truetype(LINE_FONT, 31)
-        d = ImageDraw.Draw(Image.new('RGBA', (1, 1)))
-        self.speaker, self.line = speaker, line
-        self.text_w = max(d.textlength(speaker, font=self.name_font), d.textlength(line, font=self.line_font))
-        self.rule_h = 104
+    def __init__(self, speaker, line=None):
+        self.speaker = speaker
+        self.line = line if line is not None else ROLES.get(speaker, '')
+        self.text_w = max(typeset.width(speaker, TITLE_FONT, 56), typeset.width(self.line, LINE_FONT, 31))
+        self.rule_h = 104 if self.line else 62
         # Soft shade behind the block so white text reads on any background.
         shade = Image.new('L', (W, H), 0)
         ImageDraw.Draw(shade).rounded_rectangle(
@@ -75,15 +82,15 @@ class LowerThird:
 
         shift = -14 * leave
         tx = X + 28
-        for prog, text, font, y, color in (
-            (name, self.speaker, self.name_font, BASE - self.rule_h - 2, (255, 255, 255)),
-            (line, self.line, self.line_font, BASE - 38, BONE),
+        for prog, text, font, size, y, color in (
+            (name, self.speaker, TITLE_FONT, 56, BASE - self.rule_h - 2, (255, 255, 255)),
+            (line, self.line, LINE_FONT, 31, BASE - 38, BONE),
         ):
             a = prog * (1 - leave)
-            if a <= 0:
+            if a <= 0 or not text:
                 continue
             layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            ImageDraw.Draw(layer).text((tx - 26 * (1 - prog) + shift, y), text, font=font, fill=color + (int(255 * a),))
+            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),))
             img = Image.alpha_composite(img, layer)
         return img
 
@@ -116,7 +123,7 @@ if __name__ == '__main__':
     ap.add_argument('video', nargs='?')
     ap.add_argument('--at', type=float, default=4.0, help='seconds into the video where it starts')
     ap.add_argument('--speaker', required=True)
-    ap.add_argument('--line', required=True)
+    ap.add_argument('--line', help="second line; default is the speaker's title from team-roles.json")
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args()
     if a.mode == 'clip':

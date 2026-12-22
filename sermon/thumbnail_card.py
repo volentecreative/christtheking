@@ -5,7 +5,8 @@
 
 Layout: speaker framed right of center, darkened toward the lower left, big serif title
 bottom-left with the speaker under it, gold crest badge hanging from the top right.
-A trailing "Part N of M" moves from the title to the speaker line.
+A trailing "Part N of M" moves from the title to the speaker line, and very long titles are
+shortened (see shorten); pass --short-title to set the wording yourself.
 """
 import argparse
 import os
@@ -14,7 +15,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
+
+import typeset
 
 HERE = Path(__file__).parent
 W, H = 1280, 720
@@ -30,6 +33,23 @@ FACE_MODEL = HERE / 'models/face_detection_yunet_2023mar.onnx'
 def split_part(title):
     m = re.match(r'^(.*?)[\s:,(-]+Part (\d+) of (\d+)\)?$', title.strip(), re.I)
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
+
+
+TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
+
+
+def shorten(title):
+    """Trim very long titles for the thumbnail; the full title stays on YouTube and the site.
+
+    Drops a trailing "in a ... Worship Service" setting, then, if still over 60 characters,
+    keeps only the part before the first " and ", keeping a closing question mark.
+    """
+    t = re.sub(r"\s+in a (church[’']s )?worship service(?=\??$)", '', title, flags=re.I)
+    if len(t) > 60 and ' and ' in t:
+        head = t.split(' and ', 1)[0].rstrip(',;:')
+        if len(head.split()) >= 3:
+            t = head + ('?' if title.rstrip().endswith('?') else '')
+    return t
 
 
 def find_face(img):
@@ -76,11 +96,11 @@ def shade(rgb):
     return Image.fromarray((np.clip(f * (1 - a), 0, 1) * 255).astype(np.uint8))
 
 
-def wrap(draw, text, font, maxw):
+def wrap(text, size, maxw):
     lines, cur = [], ''
     for word in text.split():
         trial = f'{cur} {word}'.strip()
-        if cur and draw.textlength(trial, font=font) > maxw:
+        if cur and typeset.width(trial, TITLE_FONT, size) > maxw:
             lines.append(cur)
             cur = word
         else:
@@ -88,33 +108,32 @@ def wrap(draw, text, font, maxw):
     return lines + [cur]
 
 
-def balanced(draw, text, font, maxw):
+def balanced(text, size, maxw):
     """Wrap into as few lines as fit maxw, then narrow the measure until the lines are even."""
-    lines = wrap(draw, text, font, maxw)
+    lines = wrap(text, size, maxw)
     w = maxw
     while w > maxw * 0.4:
-        trial = wrap(draw, text, font, w - 8)
+        trial = wrap(text, size, w - 8)
         if len(trial) > len(lines):
             break
         lines, w = trial, w - 8
     return lines
 
 
-def layout_title(draw, title, name_top, face):
+def layout_title(title, name_top, face):
     """Largest size whose wrapped title fits the left side and keeps clear of the head and collar."""
     keep_out = None
     if face is not None:
         fx, fy, fw, fh = face
         keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 1.6 * fh)
     best = None
-    for size in range(124, 51, -4):
-        font = ImageFont.truetype(TITLE_FONT, size)
-        lines = balanced(draw, title, font, 0.6 * W)
+    for size in TITLE_SIZES:
+        lines = balanced(title, size, 0.6 * W)
         lh = round(size * 0.98)
         top = name_top - 18 - lh * len(lines)
-        width = max(draw.textlength(l, font=font) for l in lines)
-        best = (font, lines, lh, top)
-        if len(lines) > (3 if size > 76 else 4) or top < 140:
+        width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
+        best = (size, lines, lh, top)
+        if len(lines) > 3 or top < 140:
             continue
         if keep_out and top < keep_out[3] and MARGIN + width > keep_out[0]:
             continue
@@ -122,23 +141,23 @@ def layout_title(draw, title, name_top, face):
     return best
 
 
-def card(frame_path, title, speaker, out_path):
+def card(frame_path, title, speaker, out_path, short_title=None):
     img = cv2.imread(str(frame_path))
     face = find_face(img)
     framed, face_box = frame_speaker(img, face)
     base = shade(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB)).convert('RGBA')
 
     title, part = split_part(title)
+    title = short_title or shorten(title)
     name_line = f'{speaker}  ·  {part}' if part else speaker
-    name_font = ImageFont.truetype(NAME_FONT, 38)
 
     text = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
     name_top = H - 62 - 38
-    font, lines, lh, top = layout_title(d, title, name_top, face_box)
+    size, lines, lh, top = layout_title(title, name_top, face_box)
     for i, line in enumerate(lines):
-        d.text((MARGIN - 4, top + i * lh), line, font=font, fill=(255, 255, 255, 255))
-    d.text((MARGIN, name_top), name_line, font=name_font, fill=(240, 238, 233, 235))
+        typeset.draw(d, (MARGIN - 4, top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
+    typeset.draw(d, (MARGIN, name_top), name_line, NAME_FONT, 38, (240, 238, 233, 235))
 
     shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     shadow.putalpha(text.getchannel('A').point(lambda v: v * 0.45).filter(ImageFilter.GaussianBlur(7)))
@@ -162,6 +181,7 @@ if __name__ == '__main__':
     ap.add_argument('frame')
     ap.add_argument('--title', required=True)
     ap.add_argument('--speaker', required=True)
+    ap.add_argument('--short-title', help='thumbnail wording, in place of the automatic shortening')
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args()
-    print(card(a.frame, a.title, a.speaker, a.out))
+    print(card(a.frame, a.title, a.speaker, a.out, a.short_title))
