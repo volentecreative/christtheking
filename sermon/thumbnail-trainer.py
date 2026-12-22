@@ -5,10 +5,13 @@ appended to sermon/thumbnail-labels.jsonl, which thumbnail.py's cutoffs are chec
 Frames come from `thumbnail.py pick` scans; the ones the rules would pick come first.
 
 Usage:
-  python3 sermon/thumbnail-trainer.py NAME CUT.mp4 SCAN.json [NAME CUT.mp4 SCAN.json ...]
+  python3 sermon/thumbnail-trainer.py [--mix N] NAME CUT.mp4 SCAN.json [NAME CUT.mp4 SCAN.json ...]
+  --mix N also shows up to N frames per video that the no-go rules reject, unmarked and
+  shuffled in, so the ratings test the rules themselves.
 Then open http://localhost:8790. Keys: 1 no-go, 2 decent, 3 good, S skip, Z undo.
 """
 import json
+import random
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,18 +23,22 @@ from thumbnail import LABELS, load_labels, rejected, score_talk  # noqa: E402
 PORT = 8790
 
 
-def build_queue(sources):
+def build_queue(sources, mix=0):
     labels = load_labels()
     seen = {(l['source'], round(l['t'])) for l in labels}
     queue = []
     for name, video, scan in sources:
         rows = json.load(open(scan))
         score_talk(rows)
-        for r in rows:
-            if rejected(r) or (name, round(r['t'])) in seen:
-                continue
+        fresh = [r for r in rows if (name, round(r['t'])) not in seen]
+        no = [r for r in fresh if rejected(r)]
+        random.Random(name).shuffle(no)
+        for r in [r for r in fresh if not rejected(r)] + no[:mix]:
             queue.append(dict(row=r, source=name, video=video))
-    queue.sort(key=lambda q: -q['row']['score'])  # the frames it would pick come first
+    if mix:
+        random.Random(0).shuffle(queue)
+    else:
+        queue.sort(key=lambda q: -q['row']['score'])  # the frames it would pick come first
     return queue
 
 
@@ -120,8 +127,10 @@ class App(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    args = sys.argv[1:]
+    args, mix = sys.argv[1:], 0
+    if args[0] == '--mix':
+        mix, args = int(args[1]), args[2:]
     sources = [tuple(args[i:i + 3]) for i in range(0, len(args), 3)]
-    App.queue = build_queue(sources)
+    App.queue = build_queue(sources, mix)
     print(f'{len(App.queue)} frames to rate at http://localhost:{PORT}', flush=True)
     ThreadingHTTPServer(('127.0.0.1', PORT), App).serve_forever()

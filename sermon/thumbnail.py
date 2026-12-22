@@ -118,7 +118,7 @@ class Judge:
             t=t, blink=pair('eyeBlink'), look_down=pair('eyeLookDown'), smile=pair('mouthSmile'),
             stretch=pair('mouthStretch'), jaw=bs['jawOpen'], yaw=yaw, pitch=pitch, roll=roll,
             hands=len(hr.hand_landmarks), hand_height=hand_height, hand_on_face=on_face,
-            sharp=float(cv2.Laplacian(face_px, cv2.CV_64F).var()),
+            face_w=float(w), sharp=float(cv2.Laplacian(face_px, cv2.CV_64F).var()),
             still=float(np.abs(small - small_prev).mean()), bs=bs)
 
 
