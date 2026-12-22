@@ -1,9 +1,8 @@
 """A tiny local y/n page for teaching the thumbnail picker.
 
 Shows candidate frames one at a time; 1 = no-go, 2 = decent, 3 = good. Each answer is
-appended to sermon/thumbnail-labels.jsonl, which thumbnail.py learns from.
-Frames come from `thumbnail.py pick` scans; the ones the model is least sure about
-come first, since those teach it the most.
+appended to sermon/thumbnail-labels.jsonl, which thumbnail.py's cutoffs are checked against.
+Frames come from `thumbnail.py pick` scans; the ones the rules would pick come first.
 
 Usage:
   python3 sermon/thumbnail-trainer.py NAME CUT.mp4 SCAN.json [NAME CUT.mp4 SCAN.json ...]
@@ -16,23 +15,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).parent))
-from thumbnail import LABELS, fit, load_labels  # noqa: E402
+from thumbnail import LABELS, load_labels, rejected, score_talk  # noqa: E402
 
 PORT = 8790
 
 
 def build_queue(sources):
     labels = load_labels()
-    model = fit(labels) if {'good', 'bad'} <= {l['label'] for l in labels} else (lambda r: 0.5)
     seen = {(l['source'], round(l['t'])) for l in labels}
     queue = []
     for name, video, scan in sources:
-        for r in json.load(open(scan)):
-            if r['rejected'] or (name, round(r['t'])) in seen:
+        rows = json.load(open(scan))
+        score_talk(rows)
+        for r in rows:
+            if rejected(r) or (name, round(r['t'])) in seen:
                 continue
-            r['liked'] = model(r)
             queue.append(dict(row=r, source=name, video=video))
-    queue.sort(key=lambda q: abs(q['row']['liked'] - 0.5))
+    queue.sort(key=lambda q: -q['row']['score'])  # the frames it would pick come first
     return queue
 
 

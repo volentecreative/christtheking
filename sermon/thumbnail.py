@@ -1,10 +1,14 @@
-"""Pick a video thumbnail from a finished cut, and learn from Josh's labels.
+"""Pick a video thumbnail from a finished cut with plain rules that work for any speaker.
 
-Hard rules (a frame that breaks one is never picked):
-  eyes closed, looking down at notes, grin or "EEE" mouth, jaw wide open,
-  hand over the face, head turned well off the speaker's usual angle.
-Ranking: a small logistic model trained on every frame Josh has labeled good or
-no-go (sermon/thumbnail-labels.jsonl), plus a nudge for sharpness and stillness.
+No-go rules (a frame that breaks one is never picked):
+  eyes closed, eyes looking down at notes, smiling or grinning ("EEE" mouth), mouth
+  wide open, brows raised, hand on the face, head turned well off the speaker's
+  usual angle for this talk.
+Ranking of what's left, all measured within this talk so the camera and speaker
+don't matter: stiller than the talk's typical frame, sharper than typical, eyes
+open, eyes up toward the room.
+Cutoffs were set from Josh's ratings (sermon/thumbnail-labels.jsonl) and checked
+across speakers: rules learned on one talk had to hold on the other.
 
 How a frame is measured: the speaker's face is found with YuNet; MediaPipe's
 face landmarker on a crop around it gives 52 expression scores and head pose;
@@ -16,7 +20,7 @@ Usage:
   python3 sermon/thumbnail.py label CUT.mp4 SCAN.json NAME T:good T:bad ...
       measure frames at those times and add them to the labels file
   python3 sermon/thumbnail.py check
-      leave-one-out accuracy of the model on the labels so far
+      how the rules and ranking do on the ratings so far, per talk
 SHOTS.json: slide-shot spans [[a, b], ...] to skip (seconds in the cut).
 Needs Python with mediapipe (3.12 works) and opencv.
 """
@@ -37,14 +41,15 @@ HERE = Path(__file__).parent
 MODELS = HERE / 'models'
 LABELS = HERE / 'thumbnail-labels.jsonl'
 
-# hard limits, calibrated on Josh's labels
-MAX_BLINK = 0.35
-MAX_LOOK_DOWN = 0.35
-MAX_SMILE = 0.35
-MAX_STRETCH = 0.30
-MAX_JAW = 0.50
+# no-go cutoffs, set from Josh's ratings (2026-12-22, 119 frames, two speakers)
+MAX_BLINK = 0.35         # eyes closed
+MAX_LOOK_DOWN = 0.29     # eyes down at notes
+MAX_SMILE = 0.19         # smiling or grinning
+MAX_STRETCH = 0.30       # "EEE" mouth
+MAX_JAW = 0.50           # mouth wide open
+MAX_BROWS_RAISED = 0.20  # brows up, surprised look
 MAX_HAND_ON_FACE = 0.10
-MAX_TURN = 12  # degrees off this speaker's usual head angle
+MAX_TURN = 12            # degrees off this speaker's usual head angle in the talk
 
 
 def frame_at(path, t, w=W, h=H):
@@ -117,21 +122,13 @@ class Judge:
             still=float(np.abs(small - small_prev).mean()), bs=bs)
 
 
-def features(r):
-    """The few measurements that separate Josh's good frames from his no-gos (2026-12-21,
-    27 labels): eyes open, eyes up and not reading, head level not tipped down, still."""
-    bs = r['bs']
-    return np.array([
-        r['blink'], r['look_down'], (bs['eyeLookUpLeft'] + bs['eyeLookUpRight']) / 2,
-        r['pitch'] / 30, min(r['still'], 10) / 10])
-
-
 def rejected(r):
     why = []
     if r['blink'] > MAX_BLINK: why.append('eyes closed')
     if r['look_down'] > MAX_LOOK_DOWN: why.append('looking down')
     if r['smile'] > MAX_SMILE or r['stretch'] > MAX_STRETCH: why.append('grin')
     if r['jaw'] > MAX_JAW: why.append('mouth wide open')
+    if r['bs']['browInnerUp'] > MAX_BROWS_RAISED: why.append('brows raised')
     if r['hand_on_face'] > MAX_HAND_ON_FACE: why.append('hand on face')
     if r['turn'] > MAX_TURN: why.append('turned away')
     return why
@@ -143,18 +140,14 @@ def load_labels():
     return [json.loads(line) for line in LABELS.read_text().splitlines() if line.strip()]
 
 
-def fit(labels, l2=1.0):
-    """Logistic regression on standardized features (numpy only; tiny data, strong L2)."""
-    X = np.array([features(l) for l in labels])
-    y = np.array([{'good': 1.0, 'ok': 0.5}.get(l['label'], 0.0) for l in labels])  # 'ok' = decent
-    mu, sd = X.mean(0), X.std(0) + 1e-6
-    Z = (X - mu) / sd
-    w, b = np.zeros(Z.shape[1]), 0.0
-    for _ in range(3000):
-        p = 1 / (1 + np.exp(-(Z @ w + b)))
-        w -= 0.05 * (Z.T @ (p - y) / len(y) + l2 * w / len(y))
-        b -= 0.05 * float((p - y).mean())
-    return lambda r: float(1 / (1 + np.exp(-(((features(r) - mu) / sd) @ w + b))))
+def score_talk(rows):
+    """Rank frames within one talk: stillness, sharpness, eyes open, eyes up (higher = better)."""
+    still = np.array([r['still'] for r in rows])
+    sharp = np.array([r['sharp'] for r in rows])
+    for r in rows:
+        eyes_up = (r['bs']['eyeLookUpLeft'] + r['bs']['eyeLookUpRight']) / 2
+        r['score'] = float((still > r['still']).mean() + 0.5 * (sharp < r['sharp']).mean()
+                           - 2 * r['blink'] + eyes_up)
 
 
 def pick(path, out, skip):
@@ -173,18 +166,13 @@ def pick(path, out, skip):
         r['usual_yaw'] = usual_yaw
         r['turn'] = abs(r['yaw'] - usual_yaw)
         r['rejected'] = rejected(r)
-    labels = load_labels()
-    model = fit(labels) if {'good', 'bad'} <= {l['label'] for l in labels} else (lambda r: 0.5)
+    score_talk(rows)
     ok = [r for r in rows if not r['rejected']] or rows
-    sharp = np.array([r['sharp'] for r in ok])
-    for r in ok:
-        r['liked'] = model(r)
-        r['score'] = r['liked'] + 0.1 * float((sharp < r['sharp']).mean())
     rows.sort(key=lambda r: (bool(r['rejected']), -r.get('score', 0)))
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f"{rows[0]['t']:.3f}", '-i', path,
                     '-frames:v', '1', '-q:v', '2', out], check=True)
     json.dump(rows, sys.stdout, indent=1)
-    print(f"\n{len(rows)} frames, {len(ok)} pass the rules, model from {len(labels)} labels; "
+    print(f"\n{len(rows)} frames, {len(ok)} pass the rules; "
           f"picked {rows[0]['t']:.1f}s -> {out}", file=sys.stderr)
 
 
@@ -204,12 +192,18 @@ def label(path, scan, name, marks):
 
 
 def check():
-    labels = load_labels()
-    sure = [i for i, l in enumerate(labels) if l['label'] != 'ok']
-    hits = sum((fit(labels[:i] + labels[i + 1:])(labels[i]) > 0.5) == (labels[i]['label'] == 'good')
-               for i in sure)
-    print(f'leave-one-out: {hits}/{len(sure)} good/no-go labels predicted right '
-          f'({len(labels) - len(sure)} decent labels also used)')
+    labels = [l for l in load_labels() if l['label'] != 'ok']
+    for talk in sorted({l['source'] for l in labels}):
+        rows = [l for l in labels if l['source'] == talk]
+        score_talk(rows)
+        good = [r for r in rows if r['label'] == 'good']
+        bad = [r for r in rows if r['label'] == 'bad']
+        kept = [r for r in good if not rejected(r)]
+        dropped = [r for r in bad if rejected(r)]
+        pairs = [(g['score'] > b['score']) + 0.5 * (g['score'] == b['score'])
+                 for g in kept for b in bad if not rejected(b)]
+        print(f"{talk}: rules keep {len(kept)}/{len(good)} good and drop {len(dropped)}/{len(bad)} no-go; "
+              f"ranking puts a good above a no-go {np.mean(pairs) if pairs else 0:.0%} of the time")
 
 
 if __name__ == '__main__':
