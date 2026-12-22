@@ -13,6 +13,7 @@ hold, then everything eases out together.
 """
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -66,6 +67,19 @@ class LowerThird:
         ImageDraw.Draw(shade).rounded_rectangle(
             (X - 60, BASE - self.rule_h - 50, X + 40 + self.text_w + 90, BASE + 44), 40, fill=150)
         self.shade = shade.filter(ImageFilter.GaussianBlur(46))
+        # Each line is drawn once; frames move the whole sprite by fractional pixels, so letters
+        # glide together instead of snapping to whole pixels one by one.
+        self.sprites = [self._sprite(self.speaker, TITLE_FONT, 56, 0.0, self.name_baseline, (255, 255, 255)),
+                        self._sprite(self.line, LINE_FONT, LINE_SIZE, LINE_TRACK, BASE, BONE)]
+
+    @staticmethod
+    def _sprite(text, font, size, track, baseline, color):
+        if not text:
+            return None
+        pad, base_in = 8, round(size * 1.2)
+        img = Image.new('RGBA', (round(typeset.width(text, font, size, track)) + 2 * pad, round(size * 1.6)), (0, 0, 0, 0))
+        typeset.draw(ImageDraw.Draw(img), (pad, base_in), text, font, size, color + (255,), 'ls', track)
+        return img, pad, round(baseline) - base_in
 
     @property
     def duration(self):
@@ -83,25 +97,27 @@ class LowerThird:
         if shade_a > 0:
             img.putalpha(self.shade.point(lambda v: int(v * shade_a)))
 
-        d = ImageDraw.Draw(img)
         rh = self.rule_h * rule
-        if rh > 1 and leave < 1:
-            mid = BASE - self.rule_h / 2
-            a = int(255 * (1 - leave))
-            d.rectangle((X, mid - rh / 2, X + 4, mid + rh / 2), fill=GOLD[:3] + (a,))
+        if rh > 0.5 and leave < 1:
+            # Drawn at 4x height and scaled down so the rule grows smoothly.
+            col = Image.new('RGBA', (4, self.rule_h * 4 + 8), (0, 0, 0, 0))
+            mid = col.height / 2
+            ImageDraw.Draw(col).rectangle((0, mid - rh * 2, 3, mid + rh * 2), fill=GOLD[:3] + (round(255 * (1 - leave)),))
+            col = col.resize((4, self.rule_h + 2), Image.BOX)
+            img.alpha_composite(col, (X, BASE - self.rule_h - 1))
 
         shift = -14 * leave
         tx = X + 28
-        for prog, text, font, size, track, y, color in (
-            (name, self.speaker, TITLE_FONT, 56, 0.0, self.name_baseline, (255, 255, 255)),
-            (line, self.line, LINE_FONT, LINE_SIZE, LINE_TRACK, BASE, BONE),
-        ):
+        for prog, sprite in ((name, self.sprites[0]), (line, self.sprites[1])):
             a = prog * (1 - leave)
-            if a <= 0 or not text:
+            if a <= 0 or sprite is None:
                 continue
-            layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-            typeset.draw(ImageDraw.Draw(layer), (tx - 26 * (1 - prog) + shift, y), text, font, size, color + (int(255 * a),), 'ls', track)
-            img = Image.alpha_composite(img, layer)
+            spr, pad, top = sprite
+            x = tx - 26 * (1 - prog) + shift - pad
+            ix = math.floor(x)
+            moved = spr.transform(spr.size, Image.AFFINE, (1, 0, -(x - ix), 0, 1, 0), resample=Image.BICUBIC)
+            moved.putalpha(moved.getchannel('A').point(lambda v: round(v * a)))
+            img.alpha_composite(moved, (ix, top))
         return img
 
 
