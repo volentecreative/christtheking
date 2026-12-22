@@ -9,6 +9,7 @@ A trailing "Part N of M" moves from the title to the speaker line, and very long
 shortened (see shorten); pass --short-title to set the wording yourself.
 """
 import argparse
+import sys
 import os
 import re
 from pathlib import Path
@@ -35,6 +36,9 @@ def split_part(title):
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
 
 
+FACE_H = 0.21        # target face height as a share of the card
+FACE_RANGE = (0.19, 0.23)
+MAX_UPSCALE = 1.5    # most the source may be enlarged
 FACE_X = 0.68        # where the face centre sits across the card (0-1)
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
 TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
@@ -71,10 +75,14 @@ def frame_speaker(img, face):
     else:
         fx, fy, fw, fh = face
         cx, top = fx + fw / 2, fy
-        # Zoom so the face is about a fifth of the frame tall, and further if needed so the
-        # speaker can sit at FACE_X without the crop running off the left edge of the source.
-        z = max(0.2 * h / fh, (h * W / H) * FACE_X / max(cx, 1))   # crop width cw <= cx / FACE_X
-        z = float(np.clip(min(z, 1.5, 0.26 * h / fh), 1.0, None))   # face never more than ~26% of the card tall
+        # Face height: aim for FACE_H of the card, stay inside FACE_RANGE. Within that range,
+        # zoom a little more if it lets the speaker sit at FACE_X. Never upscale the source more
+        # than MAX_UPSCALE, so a small face in a low-resolution video doesn't go soft.
+        frac = fh / h
+        lo, hi = FACE_RANGE
+        z = max(FACE_H / frac, (h * W / H) * FACE_X / max(cx, 1))
+        z = min(max(z, lo / frac), hi / frac, MAX_UPSCALE * h / H)
+        z = max(z, 1.0)
     ch = h / z
     cw = min(w, ch * W / H)
     x0 = float(np.clip(cx - FACE_X * cw, 0, w - cw))
@@ -85,6 +93,8 @@ def frame_speaker(img, face):
     if face is not None:
         s = W / cw
         box = ((fx - x0) * s, (fy - y0) * s, fw * s, fh * s)
+    if box is not None:
+        print(f'face {box[3] / H:.0%} tall, centre {(box[0] + box[2] / 2) / W:.0%} across, zoom {z:.2f}', file=sys.stderr)
     return out, box
 
 
