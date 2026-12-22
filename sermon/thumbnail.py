@@ -163,7 +163,7 @@ def score_talk(rows):
     eyes = np.array([r.get('eye_open', 0) for r in rows])
     for r in rows:
         eyes_up = (r['bs']['eyeLookUpLeft'] + r['bs']['eyeLookUpRight']) / 2
-        r['score'] = float((still > r['still']).mean() + 0.5 * (sharp < r['sharp']).mean()
+        r['score'] = float((still > r['still']).mean() + 1.5 * (sharp < r['sharp']).mean()
                            + 0.5 * (eyes < r.get('eye_open', 0)).mean() - 2 * r['blink'] + eyes_up)
 
 
