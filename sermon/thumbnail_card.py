@@ -22,7 +22,6 @@ import typeset
 
 HERE = Path(__file__).parent
 W, H = 1280, 720
-EYEBROW_FONT = str(HERE / 'assets/fonts/JetBrainsMono-Medium.ttf')
 GOLD = (205, 170, 102)  # --_brand---gold-500
 MARGIN = 64   # one padding for every edge, measured to the visible ink
 BADGE = (31, 29, 27)  # --_brand---black-400
@@ -216,11 +215,7 @@ def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
     for i, line in enumerate(lines):
         typeset.draw(d, (MARGIN - title_font.getbbox(line[0])[0], top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
     typeset.draw(d, (MARGIN - ink[0], name_base), name_line, NAME_FONT, 38, (240, 238, 233, 235), anchor='ls')
-    if kind:
-        # Eyebrow like the site's .text-style-eyebrow: mono caps, gold, its baseline a set gap above the title.
-        eb = kind.upper()
-        eb_font = typeset.pil_font(EYEBROW_FONT, 26)
-        typeset.draw(d, (MARGIN - eb_font.getbbox(eb[0])[0], top - 22), eb, EYEBROW_FONT, 26, GOLD + (255,), 'ls', 0.16)
+
 
     shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     shadow.putalpha(text.getchannel('A').point(lambda v: v * 0.45).filter(ImageFilter.GaussianBlur(7)))
@@ -256,7 +251,7 @@ if __name__ == '__main__':
     ap.add_argument('--title', required=True)
     ap.add_argument('--speaker', required=True)
     ap.add_argument('--short-title', help='thumbnail wording, in place of the automatic shortening')
-    ap.add_argument('--kind', help='eyebrow above the title, e.g. Sermon or Exhortation')
+    ap.add_argument('--kind', help='Sermon or Exhortation; exhortations get the gold tag')
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args()
     print(card(a.frame, a.title, a.speaker, a.out, a.short_title, a.kind))
