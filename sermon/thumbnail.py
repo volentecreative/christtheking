@@ -1,9 +1,9 @@
 """Pick a video thumbnail from a finished cut with plain rules that work for any speaker.
 
 No-go rules (a frame that breaks one is never picked):
-  eyes closed, eyes looking down at notes, smiling or grinning ("EEE" mouth), mouth
-  wide open, brows raised, hand on the face, head turned well off the speaker's
-  usual angle for this talk.
+  eyes closed or lids lowered, eyes looking down at notes, smiling or grinning
+  ("EEE" mouth), mouth wide open, hand on the face, hands blurred mid-gesture,
+  big body movement.
 Ranking of what's left, all measured within this talk so the camera and speaker
 don't matter: stiller than the talk's typical frame, sharper than typical, eyes
 open, eyes up toward the room.
@@ -47,9 +47,12 @@ MAX_LOOK_DOWN = 0.29     # eyes down at notes
 MAX_SMILE = 0.19         # smiling or grinning
 MAX_STRETCH = 0.30       # "EEE" mouth
 MAX_JAW = 0.50           # mouth wide open
-MAX_BROWS_RAISED = 0.20  # brows up, surprised look
+MIN_EYE_OPEN = 0.20      # lid gap / eye width of the less-open eye
 MAX_HAND_ON_FACE = 0.10
-MAX_TURN = 12            # degrees off this speaker's usual head angle in the talk
+MAX_HAND_BLUR = 20       # pixel change around a hand over one frame (smeared hand)
+MAX_BODY_MOTION = 3.5    # pixel change across the body over one frame (big gesture)
+# dropped 2026-12-22 after ratings on 11 past videos: 'brows raised' and 'head turned
+# from usual angle' threw out more good frames than bad ones
 
 
 def frame_at(path, t, w=W, h=H):
@@ -82,8 +85,8 @@ class Judge:
             base_options=BaseOptions(model_asset_path=str(MODELS / 'hand_landmarker.task')), num_hands=2))
 
     def measure(self, path, t):
-        img, prev = frame_at(path, t), frame_at(path, t - 0.33)
-        if img is None or prev is None:
+        img, prev, nxt = frame_at(path, t), frame_at(path, t - 0.33), frame_at(path, t + 1 / 30)
+        if img is None or prev is None or nxt is None:
             return None
         _, faces = self.yunet.detect(img)
         if faces is None:
@@ -98,6 +101,9 @@ class Judge:
         if not r.face_blendshapes:
             return None
         bs = {c.category_name: round(c.score, 4) for c in r.face_blendshapes[0] if c.category_name != '_neutral'}
+        lm = np.array([[p.x, p.y] for p in r.face_landmarks[0]])
+        lid = lambda a, b, c, d: float(np.linalg.norm(lm[a] - lm[b]) / (np.linalg.norm(lm[c] - lm[d]) + 1e-6))
+        eye_open = (lid(159, 145, 33, 133), lid(386, 374, 362, 263))  # lid gap / eye width, per eye
         m = np.array(r.facial_transformation_matrixes[0])[:3, :3]
         yaw = float(np.degrees(np.arctan2(-m[2, 0], np.hypot(m[0, 0], m[1, 0]))))
         pitch = float(np.degrees(np.arctan2(m[2, 1], m[2, 2])))
@@ -105,13 +111,21 @@ class Judge:
         body, bx, by = crop(img, cx - s * 2.5, cy - s, cx + s * 2.5, cy + s * 4)
         hr = self.hands.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
                                         data=cv2.cvtColor(body, cv2.COLOR_BGR2RGB)))
-        on_face, hand_height = 0.0, 0.0
+        on_face, hand_height, hand_blur = 0.0, 0.0, 0.0
+        gray, gray_next = (cv2.cvtColor(i, cv2.COLOR_BGR2GRAY).astype(np.int16) for i in (img, nxt))
         for hand in hr.hand_landmarks:
             px = np.array([[p.x * body.shape[1] + bx, p.y * body.shape[0] + by] for p in hand])
+            hx0, hy0 = np.maximum(px.min(0) - w * 0.2, 0).astype(int)
+            hx1, hy1 = (px.max(0) + w * 0.2).astype(int)
+            moved = np.abs(gray[hy0:hy1, hx0:hx1] - gray_next[hy0:hy1, hx0:hx1])
+            if moved.size:
+                hand_blur = max(hand_blur, float(moved.mean()))  # hand moving fast = smeared
             inside = (px[:, 0] > x) & (px[:, 0] < x + w) & (px[:, 1] > y) & (px[:, 1] < y + h)
             on_face = max(on_face, float(inside.mean()))
             hand_height = max(hand_height, float((y + h * 4 - px[:, 1].mean()) / (h * 4)))  # 1 = at the chin
         face_px = cv2.cvtColor(crop(img, x, y, x + w, y + h)[0], cv2.COLOR_BGR2GRAY)
+        bx1, by1 = int(min(W, cx + s * 2.5)), int(min(H, cy + s * 4))
+        body_moved = np.abs(gray[int(y + h):by1, bx:bx1] - gray_next[int(y + h):by1, bx:bx1])
         small, small_prev = (cv2.resize(i, (480, 270)).astype(np.int16) for i in (img, prev))
         pair = lambda k: (bs[k + 'Left'] + bs[k + 'Right']) / 2
         return dict(
@@ -119,18 +133,20 @@ class Judge:
             stretch=pair('mouthStretch'), jaw=bs['jawOpen'], yaw=yaw, pitch=pitch, roll=roll,
             hands=len(hr.hand_landmarks), hand_height=hand_height, hand_on_face=on_face,
             face_w=float(w), sharp=float(cv2.Laplacian(face_px, cv2.CV_64F).var()),
-            still=float(np.abs(small - small_prev).mean()), bs=bs)
+            still=float(np.abs(small - small_prev).mean()), bs=bs,
+            eye_open=min(eye_open), eye_open_avg=sum(eye_open) / 2, hand_blur=hand_blur,
+            body_motion=float(body_moved.mean()) if body_moved.size else 0.0)
 
 
 def rejected(r):
     why = []
-    if r['blink'] > MAX_BLINK: why.append('eyes closed')
+    if r['blink'] > MAX_BLINK or r.get('eye_open', 1) < MIN_EYE_OPEN: why.append('eyes closed')
     if r['look_down'] > MAX_LOOK_DOWN: why.append('looking down')
     if r['smile'] > MAX_SMILE or r['stretch'] > MAX_STRETCH: why.append('grin')
     if r['jaw'] > MAX_JAW: why.append('mouth wide open')
-    if r['bs']['browInnerUp'] > MAX_BROWS_RAISED: why.append('brows raised')
     if r['hand_on_face'] > MAX_HAND_ON_FACE: why.append('hand on face')
-    if r['turn'] > MAX_TURN: why.append('turned away')
+    if r.get('hand_blur', 0) > MAX_HAND_BLUR: why.append('blurry hands')
+    if r.get('body_motion', 0) > MAX_BODY_MOTION: why.append('big movement')
     return why
 
 
@@ -144,10 +160,11 @@ def score_talk(rows):
     """Rank frames within one talk: stillness, sharpness, eyes open, eyes up (higher = better)."""
     still = np.array([r['still'] for r in rows])
     sharp = np.array([r['sharp'] for r in rows])
+    eyes = np.array([r.get('eye_open', 0) for r in rows])
     for r in rows:
         eyes_up = (r['bs']['eyeLookUpLeft'] + r['bs']['eyeLookUpRight']) / 2
         r['score'] = float((still > r['still']).mean() + 0.5 * (sharp < r['sharp']).mean()
-                           - 2 * r['blink'] + eyes_up)
+                           + 0.5 * (eyes < r.get('eye_open', 0)).mean() - 2 * r['blink'] + eyes_up)
 
 
 def pick(path, out, skip):
