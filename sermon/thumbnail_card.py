@@ -35,6 +35,7 @@ def split_part(title):
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
 
 
+FACE_X = 0.68        # where the face centre sits across the card (0-1)
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
 TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
 
@@ -69,11 +70,14 @@ def frame_speaker(img, face):
         z, cx, top = 1.0, w / 2, 0.0
     else:
         fx, fy, fw, fh = face
-        z = float(np.clip(0.2 * h / fh, 1.0, 1.8))
         cx, top = fx + fw / 2, fy
+        # Zoom so the face is about a fifth of the frame tall, and further if needed so the
+        # speaker can sit at FACE_X without the crop running off the left edge of the source.
+        z = max(0.2 * h / fh, (h * W / H) * FACE_X / max(cx, 1))   # crop width cw <= cx / FACE_X
+        z = float(np.clip(min(z, 1.5, 0.26 * h / fh), 1.0, None))   # face never more than ~26% of the card tall
     ch = h / z
     cw = min(w, ch * W / H)
-    x0 = float(np.clip(cx - 0.64 * cw, 0, w - cw))
+    x0 = float(np.clip(cx - FACE_X * cw, 0, w - cw))
     y0 = float(np.clip(top - 0.17 * ch, 0, h - ch)) if face is not None else (h - ch) / 2
     crop = img[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
     out = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LANCZOS4)
