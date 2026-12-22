@@ -22,7 +22,7 @@ import typeset
 
 HERE = Path(__file__).parent
 W, H = 1280, 720
-MARGIN = 72
+MARGIN = 64   # one padding for every edge, measured to the visible ink
 BADGE = (31, 29, 27)  # --_brand---black-400
 # Tiller is a licensed font: point CTK_TITLE_FONT at its file on any other machine.
 TITLE_FONT = os.environ.get('CTK_TITLE_FONT', str(Path.home() / 'Library/Fonts/Tiller-Bold.otf'))
@@ -195,11 +195,17 @@ def card(frame_path, title, speaker, out_path, short_title=None):
 
     text = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
-    name_top = H - 62 - 38
+    # The name's lowest ink (descenders included) sits MARGIN above the bottom edge, and every
+    # line starts its first visible stroke at MARGIN from the left.
+    name_font = typeset.pil_font(NAME_FONT, 38)
+    ink = name_font.getbbox(name_line, anchor='ls')
+    name_base = H - MARGIN - ink[3]
+    name_top = name_base - name_font.getmetrics()[0]
     size, lines, lh, top = layout_title(title, name_top, face_box)
+    title_font = typeset.pil_font(TITLE_FONT, size)
     for i, line in enumerate(lines):
-        typeset.draw(d, (MARGIN - 4, top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
-    typeset.draw(d, (MARGIN, name_top), name_line, NAME_FONT, 38, (240, 238, 233, 235))
+        typeset.draw(d, (MARGIN - title_font.getbbox(line[0])[0], top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
+    typeset.draw(d, (MARGIN - ink[0], name_base), name_line, NAME_FONT, 38, (240, 238, 233, 235), anchor='ls')
 
     shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     shadow.putalpha(text.getchannel('A').point(lambda v: v * 0.45).filter(ImageFilter.GaussianBlur(7)))
@@ -207,7 +213,7 @@ def card(frame_path, title, speaker, out_path, short_title=None):
     base = Image.alpha_composite(base, text)
 
     badge_w, badge_h = 150, 186
-    bx = W - 70 - badge_w
+    bx = W - MARGIN - badge_w
     # Dark tag with rounded bottom corners, drawn at 4x and scaled down for smooth edges.
     tag = Image.new('L', (badge_w * 4, badge_h * 4), 0)
     ImageDraw.Draw(tag).rounded_rectangle((0, -80, badge_w * 4 - 1, badge_h * 4 - 1), 18 * 4, fill=255)
