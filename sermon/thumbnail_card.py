@@ -42,7 +42,7 @@ def split_part(title):
 
 FACE_H = 0.21        # target face height as a share of the card
 FACE_RANGE = (0.19, 0.23)
-MAX_UPSCALE = 1.5    # most the source may be enlarged
+MAX_UPSCALE = 2.0    # most the source may be enlarged
 FACE_X = 0.68        # where the face centre sits across the card (0-1)
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
 TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
