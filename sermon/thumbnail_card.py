@@ -22,7 +22,7 @@ import typeset
 HERE = Path(__file__).parent
 W, H = 1280, 720
 MARGIN = 72
-GOLD = (205, 170, 102)  # --_brand---gold-500
+BADGE = (31, 29, 27)  # --_brand---black-400
 # Tiller is a licensed font: point CTK_TITLE_FONT at its file on any other machine.
 TITLE_FONT = os.environ.get('CTK_TITLE_FONT', str(Path.home() / 'Library/Fonts/Tiller-Bold.otf'))
 NAME_FONT = str(HERE / 'assets/fonts/SourceSerif4-Regular.ttf')
@@ -166,7 +166,12 @@ def card(frame_path, title, speaker, out_path, short_title=None):
 
     badge_w, badge_h = 150, 186
     bx = W - 70 - badge_w
-    ImageDraw.Draw(base).rectangle((bx, 0, bx + badge_w - 1, badge_h - 1), fill=GOLD + (255,))
+    # Dark tag with rounded bottom corners, drawn at 4x and scaled down for smooth edges.
+    tag = Image.new('L', (badge_w * 4, badge_h * 4), 0)
+    ImageDraw.Draw(tag).rounded_rectangle((0, -80, badge_w * 4 - 1, badge_h * 4 - 1), 18 * 4, fill=255)
+    fill = Image.new('RGBA', (badge_w, badge_h), BADGE + (255,))
+    fill.putalpha(tag.resize((badge_w, badge_h), Image.LANCZOS))
+    base.alpha_composite(fill, (bx, 0))
     crest = Image.open(CREST).convert('RGBA')
     ch = 128
     crest = crest.resize((round(crest.width * ch / crest.height), ch), Image.LANCZOS)
