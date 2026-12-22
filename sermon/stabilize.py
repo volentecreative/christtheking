@@ -101,6 +101,8 @@ def main():
         kernel = np.ones(2 * k + 1) / (2 * k + 1)
         slow = np.stack([np.convolve(padded[:, i], kernel, mode='same')[k:-k] for i in range(2)], 1)
         shake[i0:i0 + len(path_px)] = path_px - slow
+    for a, b in skip:  # the camera is hidden during slide shots: never zoom for them
+        shake[int(a * FPS):int(b * FPS)] = 0
     np.save(cache, shake)
     need = np.abs(shake).max(1)
     need = np.where(need >= MIN_SHAKE, np.minimum(need, MAX_MARGIN), 0)
