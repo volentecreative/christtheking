@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Branded YouTube thumbnail: the picked speaker frame, the title, the speaker, and the crest badge.
+
+    thumbnail_card.py FRAME.jpg --title "The Serpent-Striking Seed of the Woman" --speaker "Andy Naselli" -o card.jpg
+
+Layout: speaker framed right of center, darkened toward the lower left, big serif title
+bottom-left with the speaker under it, gold crest badge hanging from the top right.
+A trailing "Part N of M" moves from the title to the speaker line.
+"""
+import argparse
+import os
+import re
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = Path(__file__).parent
+W, H = 1280, 720
+MARGIN = 72
+GOLD = (205, 170, 102)  # --_brand---gold-500
+# Tiller is a licensed font: point CTK_TITLE_FONT at its file on any other machine.
+TITLE_FONT = os.environ.get('CTK_TITLE_FONT', str(Path.home() / 'Library/Fonts/Tiller-Bold.otf'))
+NAME_FONT = str(HERE / 'assets/fonts/SourceSerif4-Regular.ttf')
+CREST = HERE / 'assets/ctk-crest.png'
+FACE_MODEL = HERE / 'models/face_detection_yunet_2023mar.onnx'
+
+
+def split_part(title):
+    m = re.match(r'^(.*?)[\s:,(-]+Part (\d+) of (\d+)\)?$', title.strip(), re.I)
+    return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
+
+
+def find_face(img):
+    h, w = img.shape[:2]
+    det = cv2.FaceDetectorYN.create(str(FACE_MODEL), '', (w, h), 0.6)
+    _, faces = det.detect(img)
+    if faces is None:
+        return None
+    return max(faces, key=lambda f: f[2] * f[3])[:4]
+
+
+def frame_speaker(img, face):
+    """Crop and scale so the face sits right of center, about a fifth of the frame tall."""
+    h, w = img.shape[:2]
+    if face is None:
+        z, cx, top = 1.0, w / 2, 0.0
+    else:
+        fx, fy, fw, fh = face
+        z = float(np.clip(0.2 * h / fh, 1.0, 1.8))
+        cx, top = fx + fw / 2, fy
+    ch = h / z
+    cw = min(w, ch * W / H)
+    x0 = float(np.clip(cx - 0.64 * cw, 0, w - cw))
+    y0 = float(np.clip(top - 0.17 * ch, 0, h - ch)) if face is not None else (h - ch) / 2
+    crop = img[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
+    out = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LANCZOS4)
+    box = None
+    if face is not None:
+        s = W / cw
+        box = ((fx - x0) * s, (fy - y0) * s, fw * s, fh * s)
+    return out, box
+
+
+def shade(rgb):
+    """Dim and cool the frame slightly, then darken toward the left and the bottom for the text."""
+    f = rgb.astype(np.float32) / 255
+    grey = f.mean(axis=2, keepdims=True)
+    f = (grey + (f - grey) * 0.85) * 0.84
+    x = np.linspace(0, 1, W)[None, :, None]
+    y = np.linspace(0, 1, H)[:, None, None]
+    left = 0.72 * np.clip(1 - x / 0.66, 0, 1) ** 1.4
+    bottom = 0.6 * np.clip((y - 0.42) / 0.58, 0, 1) ** 1.3
+    a = 1 - (1 - left) * (1 - bottom)
+    return Image.fromarray((np.clip(f * (1 - a), 0, 1) * 255).astype(np.uint8))
+
+
+def wrap(draw, text, font, maxw):
+    lines, cur = [], ''
+    for word in text.split():
+        trial = f'{cur} {word}'.strip()
+        if cur and draw.textlength(trial, font=font) > maxw:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    return lines + [cur]
+
+
+def balanced(draw, text, font, maxw):
+    """Wrap into as few lines as fit maxw, then narrow the measure until the lines are even."""
+    lines = wrap(draw, text, font, maxw)
+    w = maxw
+    while w > maxw * 0.4:
+        trial = wrap(draw, text, font, w - 8)
+        if len(trial) > len(lines):
+            break
+        lines, w = trial, w - 8
+    return lines
+
+
+def layout_title(draw, title, name_top, face):
+    """Largest size whose wrapped title fits the left side and keeps clear of the head and collar."""
+    keep_out = None
+    if face is not None:
+        fx, fy, fw, fh = face
+        keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 1.6 * fh)
+    best = None
+    for size in range(124, 51, -4):
+        font = ImageFont.truetype(TITLE_FONT, size)
+        lines = balanced(draw, title, font, 0.6 * W)
+        lh = round(size * 0.98)
+        top = name_top - 18 - lh * len(lines)
+        width = max(draw.textlength(l, font=font) for l in lines)
+        best = (font, lines, lh, top)
+        if len(lines) > (3 if size > 76 else 4) or top < 140:
+            continue
+        if keep_out and top < keep_out[3] and MARGIN + width > keep_out[0]:
+            continue
+        return best
+    return best
+
+
+def card(frame_path, title, speaker, out_path):
+    img = cv2.imread(str(frame_path))
+    face = find_face(img)
+    framed, face_box = frame_speaker(img, face)
+    base = shade(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB)).convert('RGBA')
+
+    title, part = split_part(title)
+    name_line = f'{speaker}  ·  {part}' if part else speaker
+    name_font = ImageFont.truetype(NAME_FONT, 38)
+
+    text = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(text)
+    name_top = H - 62 - 38
+    font, lines, lh, top = layout_title(d, title, name_top, face_box)
+    for i, line in enumerate(lines):
+        d.text((MARGIN - 4, top + i * lh), line, font=font, fill=(255, 255, 255, 255))
+    d.text((MARGIN, name_top), name_line, font=name_font, fill=(240, 238, 233, 235))
+
+    shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    shadow.putalpha(text.getchannel('A').point(lambda v: v * 0.45).filter(ImageFilter.GaussianBlur(7)))
+    base = Image.alpha_composite(base, shadow)
+    base = Image.alpha_composite(base, text)
+
+    badge_w, badge_h = 150, 186
+    bx = W - 70 - badge_w
+    ImageDraw.Draw(base).rectangle((bx, 0, bx + badge_w - 1, badge_h - 1), fill=GOLD + (255,))
+    crest = Image.open(CREST).convert('RGBA')
+    ch = 128
+    crest = crest.resize((round(crest.width * ch / crest.height), ch), Image.LANCZOS)
+    base.alpha_composite(crest, (bx + (badge_w - crest.width) // 2, (badge_h - ch) // 2 + 4))
+
+    base.convert('RGB').save(out_path, quality=90)
+    return out_path
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('frame')
+    ap.add_argument('--title', required=True)
+    ap.add_argument('--speaker', required=True)
+    ap.add_argument('-o', '--out', required=True)
+    a = ap.parse_args()
+    print(card(a.frame, a.title, a.speaker, a.out))
