@@ -232,12 +232,18 @@ def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
     # Dark tag with rounded bottom corners, drawn at 4x and scaled down for smooth edges.
     tag = Image.new('L', (badge_w * 4, badge_h * 4), 0)
     ImageDraw.Draw(tag).rounded_rectangle((0, -80, badge_w * 4 - 1, badge_h * 4 - 1), 18 * 4, fill=255)
-    fill = Image.new('RGBA', (badge_w, badge_h), BADGE + (255,))
+    exhortation = (kind or '').lower() == 'exhortation'
+    fill = Image.new('RGBA', (badge_w, badge_h), (GOLD if exhortation else BADGE) + (255,))
     fill.putalpha(tag.resize((badge_w, badge_h), Image.LANCZOS))
     base.alpha_composite(fill, (bx, 0))
     crest = Image.open(CREST).convert('RGBA')
     ch = 128
     crest = crest.resize((round(crest.width * ch / crest.height), ch), Image.LANCZOS)
+    if exhortation:
+        # Exhortations: gold tag with the crest in brand black.
+        ink = Image.new('RGBA', crest.size, BADGE + (255,))
+        ink.putalpha(crest.getchannel('A'))
+        crest = ink
     base.alpha_composite(crest, (bx + (badge_w - crest.width) // 2, (badge_h - ch) // 2 + 4))
 
     base.convert('RGB').save(out_path, quality=90)
