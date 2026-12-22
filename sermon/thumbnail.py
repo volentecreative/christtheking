@@ -209,7 +209,7 @@ def label(path, scan, name, marks):
 
 
 def check():
-    labels = [l for l in load_labels() if l['label'] != 'ok']
+    labels = [l for l in load_labels() if l['label'] in ('good', 'bad')]
     for talk in sorted({l['source'] for l in labels}):
         rows = [l for l in labels if l['source'] == talk]
         score_talk(rows)
