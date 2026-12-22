@@ -1,13 +1,13 @@
 """A tiny local y/n page for teaching the thumbnail picker.
 
-Shows candidate frames one at a time; Y = good thumbnail, N = no-go. Each answer is
+Shows candidate frames one at a time; Y = good thumbnail, D = decent, N = no-go. Each answer is
 appended to sermon/thumbnail-labels.jsonl, which thumbnail.py learns from.
 Frames come from `thumbnail.py pick` scans; the ones the model is least sure about
 come first, since those teach it the most.
 
 Usage:
   python3 sermon/thumbnail-trainer.py NAME CUT.mp4 SCAN.json [NAME CUT.mp4 SCAN.json ...]
-Then open http://localhost:8790. Keys: Y good, N no-go, S skip, Z undo.
+Then open http://localhost:8790. Keys: Y good, D decent, N no-go, S skip, Z undo.
 """
 import json
 import subprocess
@@ -23,7 +23,7 @@ PORT = 8790
 
 def build_queue(sources):
     labels = load_labels()
-    model = fit(labels) if len({l['label'] for l in labels}) == 2 else (lambda r: 0.5)
+    model = fit(labels) if {'good', 'bad'} <= {l['label'] for l in labels} else (lambda r: 0.5)
     seen = {(l['source'], round(l['t'])) for l in labels}
     queue = []
     for name, video, scan in sources:
@@ -42,11 +42,11 @@ body{margin:0;background:#111;color:#eee;font:15px/1.4 system-ui;display:flex;fl
 img{width:min(96vw,1280px);aspect-ratio:16/9;background:#000;border-radius:6px}
 .row{display:flex;gap:12px}
 button{font:600 18px system-ui;padding:14px 36px;border:0;border-radius:6px;cursor:pointer}
-.yes{background:#eee;color:#111}.no{background:#333;color:#eee}.sm{font-size:14px;padding:10px 18px;background:#222;color:#aaa}
+.yes{background:#eee;color:#111}.no{background:#333;color:#eee}.mid{background:#777;color:#111}.sm{font-size:14px;padding:10px 18px;background:#222;color:#aaa}
 #meta{color:#999}
 </style>
 <div id=meta>loading</div><img id=frame alt="">
-<div class=row><button class=no onclick="send('bad')">N &nbsp;no-go</button><button class=yes onclick="send('good')">Y &nbsp;good</button></div>
+<div class=row><button class=no onclick="send('bad')">N &nbsp;no-go</button><button class=mid onclick="send('ok')">D &nbsp;decent</button><button class=yes onclick="send('good')">Y &nbsp;good</button></div>
 <div class=row><button class=sm onclick="send('skip')">S skip</button><button class=sm onclick="undo()">Z undo</button></div>
 <script>
 let cur=null,done=0;
@@ -56,7 +56,7 @@ async function next(){const r=await (await fetch('/next')).json();cur=r;
  if(r.next!=null)new Image().src='/frame?i='+r.next}
 async function send(v){if(!cur||cur.i==null)return;await fetch(`/answer?i=${cur.i}&v=${v}`);if(v!='skip')done++;next()}
 async function undo(){const r=await (await fetch('/undo')).json();if(r.ok&&done)done--;next()}
-onkeydown=e=>{const k=e.key.toLowerCase();if(k=='y')send('good');if(k=='n')send('bad');if(k=='s')send('skip');if(k=='z')undo()}
+onkeydown=e=>{const k=e.key.toLowerCase();if(k=='y')send('good');if(k=='n')send('bad');if(k=='d')send('ok');if(k=='s')send('skip');if(k=='z')undo()}
 next()
 </script>"""
 
@@ -97,7 +97,7 @@ class App(BaseHTTPRequestHandler):
             i, verdict = int(q['i']), q['v']
             if i != cls.pos:
                 return self.reply('{"ok":false}')
-            if verdict in ('good', 'bad'):
+            if verdict in ('good', 'ok', 'bad'):
                 item = cls.queue[i]
                 row = {k: v for k, v in item['row'].items() if k not in ('rejected', 'liked', 'score')}
                 row.update(source=item['source'], label=verdict)
@@ -109,7 +109,7 @@ class App(BaseHTTPRequestHandler):
         if url.path == '/undo':
             if not cls.history:
                 return self.reply('{"ok":false}')
-            if cls.history.pop() in ('good', 'bad'):
+            if cls.history.pop() in ('good', 'ok', 'bad'):
                 lines = LABELS.read_text().splitlines(keepends=True)
                 LABELS.write_text(''.join(lines[:-1]))
             cls.pos -= 1

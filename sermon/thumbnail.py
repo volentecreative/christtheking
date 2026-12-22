@@ -146,7 +146,7 @@ def load_labels():
 def fit(labels, l2=1.0):
     """Logistic regression on standardized features (numpy only; tiny data, strong L2)."""
     X = np.array([features(l) for l in labels])
-    y = np.array([1.0 if l['label'] == 'good' else 0.0 for l in labels])
+    y = np.array([{'good': 1.0, 'ok': 0.5}.get(l['label'], 0.0) for l in labels])  # 'ok' = decent
     mu, sd = X.mean(0), X.std(0) + 1e-6
     Z = (X - mu) / sd
     w, b = np.zeros(Z.shape[1]), 0.0
@@ -174,7 +174,7 @@ def pick(path, out, skip):
         r['turn'] = abs(r['yaw'] - usual_yaw)
         r['rejected'] = rejected(r)
     labels = load_labels()
-    model = fit(labels) if len({l['label'] for l in labels}) == 2 else (lambda r: 0.5)
+    model = fit(labels) if {'good', 'bad'} <= {l['label'] for l in labels} else (lambda r: 0.5)
     ok = [r for r in rows if not r['rejected']] or rows
     sharp = np.array([r['sharp'] for r in ok])
     for r in ok:
@@ -205,9 +205,11 @@ def label(path, scan, name, marks):
 
 def check():
     labels = load_labels()
-    hits = sum((fit(labels[:i] + labels[i + 1:])(l) > 0.5) == (l['label'] == 'good')
-               for i, l in enumerate(labels))
-    print(f'leave-one-out: {hits}/{len(labels)} labels predicted right')
+    sure = [i for i, l in enumerate(labels) if l['label'] != 'ok']
+    hits = sum((fit(labels[:i] + labels[i + 1:])(labels[i]) > 0.5) == (labels[i]['label'] == 'good')
+               for i in sure)
+    print(f'leave-one-out: {hits}/{len(sure)} good/no-go labels predicted right '
+          f'({len(labels) - len(sure)} decent labels also used)')
 
 
 if __name__ == '__main__':
