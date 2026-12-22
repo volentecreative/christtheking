@@ -35,7 +35,7 @@ def split_part(title):
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
 
 
-FACE_TARGET = 0.5    # average face brightness after exposure (0-1)
+FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
 TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
 
 
@@ -85,10 +85,10 @@ def frame_speaker(img, face):
 
 
 def shade(rgb, face):
-    """Bring the face to a steady brightness and settle the bottom edge slightly.
+    """Even out exposure, then darken toward the lower left for the text, stopping short of the face.
 
-    Exposure: a gamma curve lifts the face's average brightness toward FACE_TARGET (dark old
-    recordings come up; it never darkens by more than a touch). The text gets its own scrim.
+    Exposure: a gentle gamma lifts a dark face toward FACE_TARGET (never darkens), with a small
+    contrast boost so the lift doesn't look washed out.
     """
     f = rgb.astype(np.float32) / 255
     luma = f @ np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -98,31 +98,25 @@ def shade(rgb, face):
     else:
         region = luma[H // 4:3 * H // 4, W // 4:3 * W // 4]
     level = float(np.clip(region.mean() if region.size else luma.mean(), 0.05, 0.95))
-    gamma = float(np.clip(np.log(FACE_TARGET) / np.log(level), 0.55, 1.1))
-    f = f ** gamma
+    gamma = float(np.clip(np.log(FACE_TARGET) / np.log(level), 0.75, 1.0))
+    f = np.clip(0.5 + (f ** gamma - 0.5) * 1.08, 0, 1)
     grey = f.mean(axis=2, keepdims=True)
     f = grey + (f - grey) * 0.9
 
+    # Full fades from the left and the bottom, with a soft opening around the head so the face
+    # keeps its light.
+    x = np.linspace(0, 1, W)[None, :, None]
     y = np.linspace(0, 1, H)[:, None, None]
-    bottom = 0.35 * np.clip((y - 0.6) / 0.4, 0, 1) ** 1.4
-    return Image.fromarray((np.clip(f * (1 - bottom), 0, 1) * 255).astype(np.uint8))
-
-
-def scrim(text_box, face):
-    """Soft dark patch behind the title block only, kept off the speaker's face."""
-    x0, y0, x1, y1 = text_box
-    m = Image.new('L', (W, H), 0)
-    ImageDraw.Draw(m).rounded_rectangle((x0 - 140, y0 - 70, x1 + 90, H + 100), 120, fill=255)
-    m = np.asarray(m.filter(ImageFilter.GaussianBlur(70)), np.float32) / 255
+    left = 0.72 * np.clip(1 - x / 0.66, 0, 1) ** 1.4
+    bottom = 0.6 * np.clip((y - 0.42) / 0.58, 0, 1) ** 1.3
+    a = 1 - (1 - left) * (1 - bottom)
     if face is not None:
         fx, fy, fw, fh = face
         keep = Image.new('L', (W, H), 0)
-        ImageDraw.Draw(keep).ellipse((fx - 0.4 * fw, fy - 0.6 * fh, fx + 1.4 * fw, fy + 1.4 * fh), fill=255)
-        m *= 1 - np.asarray(keep.filter(ImageFilter.GaussianBlur(30)), np.float32) / 255
-    a = (m * 0.68 * 255).astype(np.uint8)
-    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    out.putalpha(Image.fromarray(a))
-    return out
+        ImageDraw.Draw(keep).ellipse((fx - 0.45 * fw, fy - 0.7 * fh, fx + 1.45 * fw, fy + 1.35 * fh), fill=255)
+        keep = np.asarray(keep.filter(ImageFilter.GaussianBlur(float(fw) * 0.45)), np.float32)[:, :, None] / 255
+        a = a * (1 - keep)
+    return Image.fromarray((np.clip(f * (1 - a), 0, 1) * 255).astype(np.uint8))
 
 
 def wrap(text, size, maxw):
@@ -187,10 +181,6 @@ def card(frame_path, title, speaker, out_path, short_title=None):
     for i, line in enumerate(lines):
         typeset.draw(d, (MARGIN - 4, top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
     typeset.draw(d, (MARGIN, name_top), name_line, NAME_FONT, 38, (240, 238, 233, 235))
-
-    text_right = MARGIN + max(typeset.width(l, TITLE_FONT, size) for l in lines)
-    text_right = max(text_right, MARGIN + typeset.width(name_line, NAME_FONT, 38))
-    base = Image.alpha_composite(base, scrim((MARGIN, top, text_right, H), face_box))
 
     shadow = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     shadow.putalpha(text.getchannel('A').point(lambda v: v * 0.45).filter(ImageFilter.GaussianBlur(7)))
