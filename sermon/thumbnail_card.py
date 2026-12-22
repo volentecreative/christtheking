@@ -144,23 +144,28 @@ def balanced(text, size, maxw):
 
 
 def layout_title(title, name_top, face):
-    """Largest size whose wrapped title fits the left side and keeps clear of the head and collar."""
+    """Largest size whose wrapped title fits the left side and keeps clear of the head and collar.
+
+    Tries every size for one or two lines first; three lines only when two can't fit at any size.
+    """
     keep_out = None
     if face is not None:
         fx, fy, fw, fh = face
         keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 1.6 * fh)
     best = None
-    for size in TITLE_SIZES:
-        lines = balanced(title, size, 0.6 * W)
-        lh = round(size * 0.98)
-        top = name_top - 18 - lh * len(lines)
-        width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
-        best = (size, lines, lh, top)
-        if len(lines) > 3 or top < 140:
-            continue
-        if keep_out and top < keep_out[3] and MARGIN + width > keep_out[0]:
-            continue
-        return best
+    for max_lines, measure in ((2, 0.6), (2, 0.7), (3, 0.6)):
+        for size in TITLE_SIZES:
+            lines = balanced(title, size, measure * W)
+            lh = round(size * 0.98)
+            top = name_top - 18 - lh * len(lines)
+            width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
+            if best is None or len(lines) <= 3:
+                best = (size, lines, lh, top)
+            if len(lines) > max_lines or top < 140:
+                continue
+            if keep_out and top < keep_out[3] and MARGIN + width > keep_out[0]:
+                continue
+            return best
     return best
 
 
