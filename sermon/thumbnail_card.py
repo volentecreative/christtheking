@@ -51,10 +51,14 @@ TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x
 def shorten(title):
     """Trim very long titles for the thumbnail; the full title stays on YouTube and the site.
 
-    Drops a trailing "in a ... Worship Service" setting, then, if still over 60 characters,
+    Drops a trailing "in a ... Worship Service" setting and a subtitle after a colon, then, if
+    still over 60 characters,
     keeps only the part before the first " and ", keeping a closing question mark.
     """
     t = re.sub(r"\s+in a (church[’']s )?worship service(?=\??$)", '', title, flags=re.I)
+    # "Main Title: Subtitle" over 35 characters keeps the main title.
+    if len(t) > 35 and ': ' in t and len(t.split(': ', 1)[0].split()) >= 3:
+        t = t.split(': ', 1)[0]
     if len(t) > 60 and ' and ' in t:
         head = t.split(' and ', 1)[0].rstrip(',;:')
         if len(head.split()) >= 3:
@@ -169,7 +173,7 @@ def layout_title(title, name_top, face):
     keep_out = None
     if face is not None:
         fx, fy, fw, fh = face
-        keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 1.6 * fh)
+        keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 2.2 * fh)   # head, beard, and collar
     best = None
     for max_lines, measure in ((2, 0.6), (2, 0.7), (3, 0.6)):
         for size in TITLE_SIZES:
