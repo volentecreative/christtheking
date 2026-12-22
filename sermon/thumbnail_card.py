@@ -32,6 +32,10 @@ FACE_MODEL = HERE / 'models/face_detection_yunet_2023mar.onnx'
 
 
 def split_part(title):
+    # "Should a Church Baptize Infants? (Baptize Believers: Part 3 of 4)" -> the question, "Part 3 of 4"
+    m = re.match(r'^(.*?)\s*\([^()]*?Part (\d+) of (\d+)\)$', title.strip(), re.I)
+    if m and m.group(1):
+        return m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}'
     m = re.match(r'^(.*?)[\s:,(-]+Part (\d+) of (\d+)\)?$', title.strip(), re.I)
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
 
