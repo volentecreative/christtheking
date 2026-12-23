@@ -162,6 +162,12 @@ localStorage.setItem('ctk-theme', isLight ? 'light' : 'dark');
 html {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* the footer's overlay scrollbar replaces the native one; hidden here, before first paint, so the page never shifts */
+@media (pointer: fine) {
+  html { scrollbar-width: none; }
+  html::-webkit-scrollbar { display: none; }
+}
 </style>
 
 <!-- ===========================================================
