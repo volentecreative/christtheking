@@ -181,12 +181,9 @@ def place(img, face, tx, ty):
     return nudge(framed, box, dx, dy, z)
 
 
-def shade(rgb, face):
-    """Even out exposure, then darken toward the lower left for the text, stopping short of the face.
-
-    Exposure: a gentle gamma lifts a dark face toward FACE_TARGET (never darkens), with a small
-    contrast boost so the lift doesn't look washed out.
-    """
+def expose(rgb, face):
+    """Even out exposure: a gentle gamma lifts a dark face toward FACE_TARGET (never darkens),
+    with a small contrast boost so the lift doesn't look washed out. Returns floats 0-1."""
     f = rgb.astype(np.float32) / 255
     luma = f @ np.array([0.2126, 0.7152, 0.0722], np.float32)
     if face is not None:
@@ -198,8 +195,12 @@ def shade(rgb, face):
     gamma = float(np.clip(np.log(FACE_TARGET) / np.log(level), 0.75, 1.0))
     f = np.clip(0.5 + (f ** gamma - 0.5) * 1.08, 0, 1)
     grey = f.mean(axis=2, keepdims=True)
-    f = grey + (f - grey) * 0.9
+    return grey + (f - grey) * 0.9
 
+
+def shade(rgb, face):
+    """Exposure fix, then darken toward the lower left for the text, stopping short of the face."""
+    f = expose(rgb, face)
     # Full fades from the left and the bottom, with a soft opening around the head so the face
     # keeps its light.
     x = np.linspace(0, 1, W)[None, :, None]
@@ -290,9 +291,16 @@ def layout_title(title, name_top, face):
     return TITLE_SIZE_LONG, lines, lh, name_top - 18 - lh * len(lines)
 
 
-def card(frame_path, title, speaker, out_path, short_title=None, kind=None, face_x=None, adjust=None):
+def card(frame_path, title, speaker, out_path, short_title=None, kind=None, face_x=None, adjust=None, clean=False):
     img = cv2.imread(str(frame_path))
     face = find_face(img)
+    if clean:
+        # Stripped version: no text, no tag, no fades; same framing and exposure fix as the card.
+        framed, face_box = frame_speaker(img, face, 0.56, face_y=ZONE_Y)   # pan/zoom only: no blurred fill
+        framed, face_box = nudge(framed, face_box, *(adjust or (0.0, 0.0, 1.0)))
+        f = expose(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB), face_box)
+        Image.fromarray((f * 255).astype(np.uint8)).save(out_path, quality=90)
+        return out_path
     title, part = split_part(title)
     title = short_title or shorten(title)
     name_line = f'{speaker}  ·  {part}' if part else speaker
@@ -358,6 +366,10 @@ def card(frame_path, title, speaker, out_path, short_title=None, kind=None, face
     base = Image.alpha_composite(base, shadow)
     base = Image.alpha_composite(base, text)
 
+    return badge(base, kind, out_path)
+
+
+def badge(base, kind, out_path):
     badge_w, badge_h = 150, 186
     bx = W - MARGIN - badge_w
     # Dark tag with rounded bottom corners, drawn at 4x and scaled down for smooth edges.
@@ -391,6 +403,7 @@ if __name__ == '__main__':
     ap.add_argument('--face-x', type=float, help='hand override: face centre this far across (0-1), and on the top third line')
     ap.add_argument('--nudge', nargs=3, type=float, metavar=('DX', 'DY', 'ZOOM'),
                     help='hand adjustment after framing: move by DX, DY (share of card size), zoom about centre')
+    ap.add_argument('--clean', action='store_true', help='stripped version: photo with the exposure fix only (no text, tag, or fades)')
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args()
-    print(card(a.frame, a.title, a.speaker, a.out, a.short_title, a.kind, a.face_x, a.nudge))
+    print(card(a.frame, a.title, a.speaker, a.out, a.short_title, a.kind, a.face_x, a.nudge, a.clean))

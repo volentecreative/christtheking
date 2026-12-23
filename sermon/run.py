@@ -462,13 +462,19 @@ def make_card(path, i):
         '--speaker', talk['speaker'] or '', '--kind', talk['kind'], '-o', out,
         *(['--short-title', talk['short_title']] if talk.get('short_title') else []),
         *(['--nudge', *map(str, talk['nudge'])] if talk.get('nudge') else [])])
-    old = talk.get('card')
+    stripped = cd / f"{i}-{stamp}-stripped.jpg"   # same photo and exposure fix, no text or tag
+    sh([PY, HERE / 'thumbnail_card.py', frame, '--title', talk['title'] or talk['kind'],
+        '--speaker', talk['speaker'] or '', '--kind', talk['kind'], '--clean', '-o', stripped,
+        *(['--nudge', *map(str, talk['nudge'])] if talk.get('nudge') else [])])
+    old = [talk.get('card'), talk.get('card_stripped')]
 
     def f(j):
         j['talks'][i]['card'] = rel(job, out)
+        j['talks'][i]['card_stripped'] = rel(job, stripped)
     update(path, f)
-    if old and absp(job, old) != str(out) and os.path.exists(absp(job, old)):
-        os.remove(absp(job, old))
+    for o, new in zip(old, (out, stripped)):
+        if o and absp(job, o) != str(new) and os.path.exists(absp(job, o)):
+            os.remove(absp(job, o))
 
 
 SOURCES = ROOT / 'thumbnail-cards/sources'

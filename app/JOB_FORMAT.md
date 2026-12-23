@@ -55,6 +55,7 @@ job; they update `task` in job.json as they go and leave it null when done.
       "detected": {"in": 2079.4, "out": 2347.5, "note": "first word … / last word …"},
       "thumbs": [ {"t": 123.0, "path": "thumbs/0-1.jpg"} ],   // up to 6, best first; t = seconds into the talk
       "thumb": 0,                           // index into thumbs, or null
+      "card_stripped": "cards/0-170000-stripped.jpg",  // same photo, exposure fix only (no text or tag); written with card
       "card": "cards/0.jpg",                // branded thumbnail preview for the chosen frame
       "nudge": null | [0.05, -0.02, 1.1],   // card framing: dx, dy as shares of the card size (+dx right,
                                             // +dy down), zoom about the centre (1.0 none, 0.8–1.6);
