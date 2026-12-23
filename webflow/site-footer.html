@@ -577,7 +577,7 @@
 </script>
 
 
-<!-- Scrollbars: any [vci-scrollbar] scroller gets a quiet overlay bar on mouse and trackpad devices, after Fluid Functionalism's: a 4px thumb at 8% that widens to 6px and 12% on hover (16% while dragging), 2px off the edge, inside a 10px track flush with the edge so it is easy to grab. It fades in over 160ms and out over 120ms. Touch keeps the native bar. -->
+<!-- Scrollbars: any [vci-scrollbar] scroller gets a quiet overlay bar on mouse and trackpad devices, after Fluid Functionalism's: a 4px thumb at 8% that widens to 6px and 12% on hover (16% while dragging), 2px off the edge, inside a 10px track flush with the edge so it is easy to grab. It fades in over 160ms and out over 120ms. The page itself uses the same bar, so no native gutter exists and a modal's scroll lock moves nothing; its bar stays while the mouse is in the window, lingers 600ms after scrolling, and hides under a lock. Touch keeps the native bar. -->
 <style>
 @media (pointer: fine) {
   [vci-scrollbar].has-scrollbar { scrollbar-width: none; }
@@ -587,54 +587,80 @@
   position: absolute; z-index: 2; width: 10px; opacity: 0; pointer-events: none;
   transition: opacity 120ms ease-out 160ms;
 }
+/* level with the navbar, under modals (101); 20%, 30%, and 40% because 8% of bone disappears on the near-black page */
+.scrollbar_track.is-page { position: fixed; z-index: 100; top: 0; right: 0; --scrollbar-strength: 2.5; }
 .scrollbar_track.is-visible { opacity: 1; pointer-events: auto; transition: opacity 160ms ease-out; }
 .scrollbar_thumb {
   position: absolute; top: 0; right: 2px; width: 4px; border-radius: 999px;
-  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  background-color: color-mix(in srgb, currentColor calc(8% * var(--scrollbar-strength, 1)), transparent);
   transition: width 160ms ease-out, background-color 160ms ease-out;
 }
-.scrollbar_track:hover .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor 12%, transparent); }
-.scrollbar_track.is-dragging .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor 16%, transparent); }
+.scrollbar_track:hover .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor calc(12% * var(--scrollbar-strength, 1)), transparent); }
+.scrollbar_track.is-dragging .scrollbar_thumb { width: 6px; background-color: color-mix(in srgb, currentColor calc(16% * var(--scrollbar-strength, 1)), transparent); }
 @media (prefers-reduced-motion: reduce) { .scrollbar_track, .scrollbar_thumb { transition: none; } }
 </style>
 <script>
 (function () {
   if (!matchMedia('(pointer: fine)').matches || !window.ResizeObserver) return;
+  var root = document.documentElement;
+  root.setAttribute('vci-scrollbar', '');
   document.querySelectorAll('[vci-scrollbar]').forEach(function (el) {
-    var host = el.parentElement;
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    var page = el === root;
+    // the page's scroll events fire on window, and its content is the body's
+    var scroller = page ? window : el, content = page ? document.body : el;
+    var host = page ? document.body : el.parentElement;
+    if (!page && getComputedStyle(host).position === 'static') host.style.position = 'relative';
     var track = document.createElement('div');
     var thumb = document.createElement('div');
-    track.className = 'scrollbar_track';
+    track.className = page ? 'scrollbar_track is-page' : 'scrollbar_track';
     thumb.className = 'scrollbar_thumb';
     track.setAttribute('aria-hidden', 'true');
     track.appendChild(thumb);
     host.appendChild(track);
     el.classList.add('has-scrollbar');
-    var frame = 0;
+    var frame = 0, away = false, recent = false, idle = 0;
 
     function update() {
       frame = 0;
       var h = el.clientHeight, max = el.scrollHeight - h;
       // a few pixels of overflow is just trailing padding: nothing to scroll to, so no bar
-      var show = max > 12 && el.offsetParent !== null;
+      // under a scroll lock (body overflow: hidden) the page cannot move, so its bar goes
+      var show = max > 12 && (page ? getComputedStyle(content).overflowY !== 'hidden' && (!away || recent || track.classList.contains('is-dragging')) : el.offsetParent !== null);
       track.classList.toggle('is-visible', show);
       if (!show) return;
       // the track sits over the scroller's right edge, measured against the box it is positioned in (a display: contents host has no box)
-      var o = track.offsetParent || host, r = el.getBoundingClientRect(), p = o.getBoundingClientRect();
-      track.style.top = r.top - p.top - o.clientTop + el.clientTop + 'px';
-      track.style.left = r.left - p.left - o.clientLeft + el.clientLeft + el.clientWidth - 10 + 'px';
+      if (!page) {
+        var o = track.offsetParent || host, r = el.getBoundingClientRect(), p = o.getBoundingClientRect();
+        track.style.top = r.top - p.top - o.clientTop + el.clientTop + 'px';
+        track.style.left = r.left - p.left - o.clientLeft + el.clientLeft + el.clientWidth - 10 + 'px';
+      }
       track.style.height = h + 'px';
       var size = Math.max(24, h * h / el.scrollHeight);
       thumb.style.height = size + 'px';
-      thumb.style.transform = 'translateY(' + (el.scrollTop / max) * (h - size) + 'px)';
+      thumb.style.transform = 'translateY(' + Math.min(1, Math.max(0, el.scrollTop / max)) * (h - size) + 'px)';
     }
     function queue() { if (!frame) frame = requestAnimationFrame(update); }
 
-    el.addEventListener('scroll', queue, { passive: true });
-    new ResizeObserver(queue).observe(el);
+    scroller.addEventListener('scroll', queue, { passive: true });
+    new ResizeObserver(queue).observe(content);
     // transcripts and series lists fill in after load
-    new MutationObserver(queue).observe(el, { childList: true, subtree: true });
+    new MutationObserver(queue).observe(content, { childList: true, subtree: true });
+    if (page) {
+      var linger = function () {
+        recent = true;
+        clearTimeout(idle);
+        idle = setTimeout(function () { recent = false; queue(); }, 600);
+        queue();
+      };
+      addEventListener('scroll', linger, { passive: true });
+      addEventListener('resize', queue);
+      root.addEventListener('pointerleave', function () { away = true; linger(); });
+      root.addEventListener('pointerenter', function () { away = false; queue(); });
+      // the scroll lock writes body's style
+      new MutationObserver(queue).observe(content, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    // 'instant': the page sets scroll-behavior: smooth, which would make a drag trail the pointer
+    function jump(top, behavior) { el.scrollTo({ top: top, behavior: behavior || 'instant' }); }
 
     thumb.addEventListener('pointerdown', function (e) {
       e.preventDefault();
@@ -642,7 +668,7 @@
       track.classList.add('is-dragging');
       var y = e.clientY, top = el.scrollTop;
       var ratio = (el.scrollHeight - el.clientHeight) / Math.max(1, el.clientHeight - thumb.offsetHeight);
-      function move(ev) { el.scrollTop = top + (ev.clientY - y) * ratio; }
+      function move(ev) { jump(top + (ev.clientY - y) * ratio); }
       function up() {
         track.classList.remove('is-dragging');
         thumb.removeEventListener('pointermove', move);
@@ -657,7 +683,7 @@
     track.addEventListener('pointerdown', function (e) {
       if (e.target !== track) return;
       var r = track.getBoundingClientRect();
-      el.scrollTo({ top: (e.clientY - r.top) / r.height * (el.scrollHeight - el.clientHeight), behavior: 'smooth' });
+      jump((e.clientY - r.top) / r.height * (el.scrollHeight - el.clientHeight), matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
     });
     queue();
   });
