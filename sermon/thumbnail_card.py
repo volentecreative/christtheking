@@ -37,6 +37,10 @@ def split_part(title):
     m = re.match(r'^(.*?)\s*\([^()]*?Part (\d+) of (\d+)\)$', title.strip(), re.I)
     if m and m.group(1):
         return m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}'
+    # "Pray and Give (Congregational Worship: Part 4)" -> "Pray and Give", "Part 4"
+    m = re.match(r'^(.*?)\s*\([^()]*?Part (\d+)\)$', title.strip(), re.I)
+    if m and m.group(1):
+        return m.group(1).strip(), f'Part {m.group(2)}'
     m = re.match(r'^(.*?)[\s:,(-]+Part (\d+) of (\d+)\)?$', title.strip(), re.I)
     return (m.group(1).strip(), f'Part {m.group(2)} of {m.group(3)}') if m else (title.strip(), None)
 
