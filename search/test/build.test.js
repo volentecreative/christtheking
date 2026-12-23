@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { assemble, check, core, crawl } from '../build.js';
 import { makeSite, sitemap } from './site.mjs';
 
-const floor = { sermons: 10, transcripts: 10, people: 2, faqs: 2 };
+const floor = { sermons: 10, transcripts: 10, people: 2 };
 let server, site, hits, fixture;
 test.before(async () => {
   server = createServer((req, res) => {
@@ -37,7 +37,8 @@ test('reads pages: sermons, people, FAQs, resources, and no chrome', async () =>
   assert.equal(by('Do Not Gossip').type, 'exhortation');
   assert.equal(by('Tom Dodds').url, '/about/leadership?bio=tom-dodds');
   assert.equal(by('Tom Dodds').body[0][2], 'Tom plants churches. Second paragraph.');
-  assert.equal(records.items.filter((i) => i.title === 'What should I wear?').length, 1);
+  assert.equal(records.items.filter((i) => i.title === 'What should I wear?').length, 0);
+  assert.equal(records.items.find((i) => i.title === 'Sundays').body.filter((s) => s[0] === 'What should I wear?').length, 1);
   assert.equal(by('Our Liturgy').date, '2024-10-07');
   assert.equal(by('Our Liturgy').speaker, 'Tom Dodds');
   assert.deepEqual(by('Beliefs').body[0], ['Scripture', 'scripture', 'The Bible is infallible.']);
@@ -82,7 +83,7 @@ test('search: ranking, typos, prefixes, Scripture, phrases', async () => {
   assert.deepEqual(await find(index, '1 cor 11'), ['Our Liturgy']);
   assert.deepEqual(await find(index, 'propitiation'), ['Hail to the King!']);
   assert.deepEqual(await find(index, '"fight the good fight"'), ['Hail to the King!']);
-  assert.deepEqual(await find(index, '“what about my”'), ['What about my kids?']);
+  assert.deepEqual(await find(index, '“what about my”'), ['Sundays']);
   assert.equal((await find(index, 'fight the good fight'))[0], 'Hail to the King!');
   assert.deepEqual(await find(index, 'qqqqq zzzzz'), []);
   assert.deepEqual(await find(index, '***'), []);
