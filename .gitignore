@@ -19,3 +19,11 @@ _to_delete/
 # Cloudflare Worker local state
 .wrangler/
 .dev.vars
+
+# Python env for sermon/
+.venv/
+
+# Sermon Drop app build output
+app/build/
+app/.build/
+__pycache__/

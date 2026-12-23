@@ -48,7 +48,10 @@ def split_part(title):
 FACE_H = 0.21        # target face height as a share of the card
 FACE_RANGE = (0.19, 0.23)
 MAX_UPSCALE = 2.0    # most the source may be enlarged
-FACE_X = 0.68        # where the face centre sits across the card (0-1)
+FACE_X = 0.66        # default face centre across, used when no layout search runs
+ZONE_XS = (0.64, 0.69, 0.74)   # face zone: positions tried across, left first
+ZONE_Y = 0.32        # face centre down the card: about the top thirds line
+MAX_MOVE = 0.22      # most the picture moves (share of card) past what the source covers
 MAX_SLIDE = 0.2     # most the picture may slide right when it can't pan
 MAX_FACE_X = 0.78    # furthest right the speaker moves to clear the title
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
@@ -83,7 +86,7 @@ def find_face(img):
     return max(faces, key=lambda f: f[2] * f[3])[:4]
 
 
-def frame_speaker(img, face, face_x=FACE_X, slide=False):
+def frame_speaker(img, face, face_x=FACE_X, slide=False, max_slide=MAX_SLIDE, face_y=None):
     """Crop and scale so the face sits right of center (face_x across), about a fifth of the frame tall."""
     h, w = img.shape[:2]
     if face is None:
@@ -102,7 +105,8 @@ def frame_speaker(img, face, face_x=FACE_X, slide=False):
     ch = h / z
     cw = min(w, ch * W / H)
     x0 = float(np.clip(cx - face_x * cw, 0, w - cw))
-    y0 = float(np.clip(top - 0.17 * ch, 0, h - ch)) if face is not None else (h - ch) / 2
+    head = 0.17 if face_y is None or face is None else face_y - (fh / 2) / ch   # face_y = face centre, 0-1 down
+    y0 = float(np.clip(top - head * ch, 0, h - ch)) if face is not None else (h - ch) / 2
     crop = img[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
     out = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LANCZOS4)
     box = None
@@ -111,18 +115,70 @@ def frame_speaker(img, face, face_x=FACE_X, slide=False):
         box = ((fx - x0) * s, (fy - y0) * s, fw * s, fh * s)
         # Out of room to pan or zoom: slide the picture right and fill the strip it leaves on the
         # left with a blurred stretch of its own edge, which sits under the title fade.
-        dx = int(min(face_x * W - (box[0] + box[2] / 2), MAX_SLIDE * W))
+        dx = int(min(face_x * W - (box[0] + box[2] / 2), max_slide * W))
         if slide and dx > 4:
-            fill = cv2.resize(out[:, :max(8, dx // 4)], (dx + 40, H), interpolation=cv2.INTER_LINEAR)
-            fill = cv2.GaussianBlur(fill, (0, 0), 25)
-            slid = np.concatenate([fill[:, :dx], out[:, :W - dx]], axis=1)
-            ramp = np.clip((np.arange(W) - dx) / 40.0, 0, 1)[None, :, None]   # soften the seam
-            edge = np.concatenate([fill, np.repeat(out[:, :1], W, axis=1)], axis=1)[:, :W]
-            out = (slid * ramp + edge * (1 - ramp)).astype(np.uint8)
+            # Mirror the photo's own left edge into the strip (continuous at the seam), then fade
+            # from a heavy blur to sharp across a wide band so there is no visible edge.
+            slid = np.concatenate([out[:, :dx][:, ::-1], out[:, :W - dx]], axis=1)
+            soft = cv2.GaussianBlur(slid, (0, 0), 30)
+            feather = max(240, dx)
+            x = np.clip((np.arange(W) - dx * 0.4) / (dx * 0.6 + feather), 0, 1)
+            ramp = (x * x * (3 - 2 * x))[None, :, None]                         # smoothstep
+            out = (slid * ramp + soft * (1 - ramp)).astype(np.uint8)
             box = (box[0] + dx, box[1], box[2], box[3])
     if box is not None:
         print(f'face {box[3] / H:.0%} tall, centre {(box[0] + box[2] / 2) / W:.0%} across, zoom {z:.2f}', file=sys.stderr)
     return out, box
+
+
+def nudge(img, box, dx=0.0, dy=0.0, zoom=1.0):
+    """Move the framed picture by (dx, dy) of the card size and zoom it about the centre.
+    Edges the picture no longer covers get a mirrored, heavily blurred fill that fades into
+    the photo, so there is never a hard line."""
+    if not (dx or dy or zoom != 1.0):
+        return img, box
+    m = np.float32([[zoom, 0, (1 - zoom) * W / 2 + dx * W], [0, zoom, (1 - zoom) * H / 2 + dy * H]])
+    moved = cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
+    cover = cv2.warpAffine(np.full((H, W), 255, np.uint8), m, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
+    if cover.min() < 255:
+        soft = cv2.GaussianBlur(moved, (0, 0), 30)
+        dist = cv2.distanceTransform((cover > 128).astype(np.uint8), cv2.DIST_L2, 5)
+        x = np.clip(dist / 240.0, 0, 1)
+        ramp = x * x * (3 - 2 * x)
+    if box is not None:
+        bx, by, bw, bh = box
+        box = (bx * zoom + m[0, 2], by * zoom + m[1, 2], bw * zoom, bh * zoom)
+    if cover.min() < 255:
+        if box is not None:   # keep the head and shoulders sharp: the soft edge never reaches them
+            keep = np.zeros((H, W), np.float32)
+            cx, cy = int(box[0] + box[2] / 2), int(box[1] + box[3] / 2)
+            cv2.ellipse(keep, (cx, cy + int(box[3] * 0.3)), (int(box[2] * 1.1), int(box[3] * 1.3)), 0, 0, 360, 1.0, -1)
+            keep = cv2.GaussianBlur(keep, (0, 0), box[2] * 0.25)
+            ramp = np.maximum(ramp, keep * (cover > 128))
+        moved = (moved * ramp[..., None] + soft * (1 - ramp[..., None])).astype(np.uint8)
+    return moved, box
+
+
+def place(img, face, tx, ty):
+    """Frame so the face centre lands at (tx, ty) of the card. Pan and zoom first; whatever the
+    source has no room for, move the picture and soften the uncovered edge (nudge)."""
+    framed, box = frame_speaker(img, face, tx, face_y=ty)
+    if box is None:
+        return framed, box
+    cx, cy = box[0] + box[2] / 2, box[1] + box[3] / 2
+    fx, fy = cx / W, cy / H
+    # A face sitting low can't simply be lifted (the body would turn to blur), so zoom in a
+    # little: the enlarged picture covers the bottom edge as it moves up.
+    lift = fy - ty
+    z = float(np.clip(1 + 2 * (lift - 0.06), 1.0, 1.25)) if lift > 0.08 else 1.0
+    fx2, fy2 = 0.5 + (fx - 0.5) * z, 0.5 + (fy - 0.5) * z
+    dx = float(np.clip(tx - fx2, -0.3, 0.3))
+    dy = float(np.clip(ty - fy2, -(0.06 + (z - 1) / 2), MAX_MOVE))
+    if abs(dx) * W < 6:
+        dx = 0.0
+    if abs(dy) * H < 6:
+        dy = 0.0
+    return nudge(framed, box, dx, dy, z)
 
 
 def shade(rgb, face):
@@ -234,7 +290,7 @@ def layout_title(title, name_top, face):
     return TITLE_SIZE_LONG, lines, lh, name_top - 18 - lh * len(lines)
 
 
-def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
+def card(frame_path, title, speaker, out_path, short_title=None, kind=None, face_x=None, adjust=None):
     img = cv2.imread(str(frame_path))
     face = find_face(img)
     title, part = split_part(title)
@@ -250,24 +306,40 @@ def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
     # room for wins; the text only reflows around the face if none does.
     framed, face_box = frame_speaker(img, face)
     chosen = None
-    if face_box is not None:
-        for n, size in ((1, TITLE_SIZE_SHORT), (2, TITLE_SIZE_SHORT)):
+    if face_box is not None and face_x is not None:
+        # Hand-set position (manifest face_x): put the head there, sliding as far as it takes.
+        framed, face_box = place(img, face, face_x, ZONE_Y)
+        for n in (1, 2):
+            lines = split_lines(title, TITLE_SIZE_SHORT, n, 0.62 * W)
+            lh = round(TITLE_SIZE_SHORT * 0.98)
+            top = name_top - 18 - lh * n
+            if lines and top >= 140 and face_box[0] - 0.35 * face_box[2] >= MARGIN + 12 + max(
+                    typeset.width(l, TITLE_FONT, TITLE_SIZE_SHORT) for l in lines):
+                chosen = (TITLE_SIZE_SHORT, lines, lh, top)
+                break
+    elif face_box is not None:
+        # Face zone: aim the face centre at about (ZONE_X, ZONE_Y), the upper-right thirds point,
+        # drifting right only as far as the title needs. Fewer lines win at each position; three
+        # lines only once one or two can't fit anywhere in the zone.
+        tries = [(tx, n, TITLE_SIZE_SHORT) for n in (1, 2) for tx in ZONE_XS]
+        tries = sorted(tries, key=lambda t: (t[0], t[1])) + [(tx, 3, TITLE_SIZE_LONG) for tx in ZONE_XS]
+        for tx, n, size in tries:
             lines = split_lines(title, size, n, 0.6 * W) or split_lines(title, size, n, 0.7 * W)
             lh = round(size * 0.98)
             top = name_top - 18 - lh * n
             if not lines or top < 140:
                 continue
             width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
-            fw = face_box[2]
-            need = (MARGIN + width + 24 + 0.35 * fw + fw / 2) / W
-            for slide in (False, True):
-                f2, b2 = frame_speaker(img, face, min(max(need, FACE_X), MAX_FACE_X), slide)
-                fx, fy, fw2, fh2 = b2
-                if fx - 0.35 * fw2 >= MARGIN + width + 12 or top >= fy + 2.2 * fh2:
-                    framed, face_box, chosen = f2, b2, (size, lines, lh, top)
-                    break
-            if chosen:
+            f2, b2 = place(img, face, tx, ZONE_Y)
+            fx, fy, fw2, fh2 = b2
+            if fx - 0.35 * fw2 >= MARGIN + width + 12 or top >= fy + 2.2 * fh2:
+                framed, face_box, chosen = f2, b2, (size, lines, lh, top)
                 break
+        if not chosen:
+            framed, face_box = place(img, face, ZONE_XS[-1], ZONE_Y)
+    framed, face_box = nudge(framed, face_box, *(adjust or (0.0, 0.0, 1.0)))
+    if face_box is not None:
+        print(f'final face {(face_box[0] + face_box[2] / 2) / W:.3f} {(face_box[1] + face_box[3] / 2) / H:.3f} {face_box[3] / H:.3f}', file=sys.stderr)
     base = shade(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB), face_box).convert('RGBA')
 
     text = Image.new('RGBA', (W, H), (0, 0, 0, 0))
@@ -316,6 +388,9 @@ if __name__ == '__main__':
     ap.add_argument('--speaker', required=True)
     ap.add_argument('--short-title', help='thumbnail wording, in place of the automatic shortening')
     ap.add_argument('--kind', help='Sermon or Exhortation; exhortations get the gold tag')
+    ap.add_argument('--face-x', type=float, help='hand override: face centre this far across (0-1), and on the top third line')
+    ap.add_argument('--nudge', nargs=3, type=float, metavar=('DX', 'DY', 'ZOOM'),
+                    help='hand adjustment after framing: move by DX, DY (share of card size), zoom about centre')
     ap.add_argument('-o', '--out', required=True)
     a = ap.parse_args()
-    print(card(a.frame, a.title, a.speaker, a.out, a.short_title, a.kind))
+    print(card(a.frame, a.title, a.speaker, a.out, a.short_title, a.kind, a.face_x, a.nudge))

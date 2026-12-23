@@ -19,6 +19,10 @@ def render(m):
            '--speaker', m['speaker'], '--kind', m['kind'], '-o', str(out / f"{m['yt']}.jpg")]
     if m.get('short_title'):
         cmd += ['--short-title', m['short_title']]
+    if m.get('face_x') is not None:
+        cmd += ['--face-x', str(m['face_x'])]
+    if m.get('nudge'):
+        cmd += ['--nudge', *map(str, m['nudge'])]
     r = subprocess.run(cmd, capture_output=True, text=True)
     return m['title'], r.returncode
 
