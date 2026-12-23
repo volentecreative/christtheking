@@ -466,13 +466,18 @@ def make_card(path, i):
     sh([PY, HERE / 'thumbnail_card.py', frame, '--title', talk['title'] or talk['kind'],
         '--speaker', talk['speaker'] or '', '--kind', talk['kind'], '--clean', '-o', stripped,
         *(['--nudge', *map(str, talk['nudge'])] if talk.get('nudge') else [])])
-    old = [talk.get('card'), talk.get('card_stripped')]
+    web = cd / f"{i}-{stamp}-web.webp"   # the website's copy: 960px WebP, about 20 KB; YouTube keeps the 1280px JPEG
+    from PIL import Image
+    im = Image.open(out).convert('RGB')
+    im.resize((960, round(im.height * 960 / im.width)), Image.LANCZOS).save(web, 'WEBP', quality=78, method=6)
+    old = [talk.get('card'), talk.get('card_stripped'), talk.get('card_web')]
 
     def f(j):
         j['talks'][i]['card'] = rel(job, out)
         j['talks'][i]['card_stripped'] = rel(job, stripped)
+        j['talks'][i]['card_web'] = rel(job, web)
     update(path, f)
-    for o, new in zip(old, (out, stripped)):
+    for o, new in zip(old, (out, stripped, web)):
         if o and absp(job, o) != str(new) and os.path.exists(absp(job, o)):
             os.remove(absp(job, o))
 

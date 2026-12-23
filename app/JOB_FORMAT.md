@@ -56,6 +56,7 @@ job; they update `task` in job.json as they go and leave it null when done.
       "thumbs": [ {"t": 123.0, "path": "thumbs/0-1.jpg"} ],   // up to 6, best first; t = seconds into the talk
       "thumb": 0,                           // index into thumbs, or null
       "card_stripped": "cards/0-170000-stripped.jpg",  // same photo, exposure fix only (no text or tag); written with card
+      "card_web": "cards/0-170000-web.webp",       // the card at 960px WebP (~20 KB) for the website; YouTube gets the 1280px card
       "card": "cards/0.jpg",                // branded thumbnail preview for the chosen frame
       "nudge": null | [0.05, -0.02, 1.1],   // card framing: dx, dy as shares of the card size (+dx right,
                                             // +dy down), zoom about the centre (1.0 none, 0.8–1.6);
