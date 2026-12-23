@@ -909,3 +909,13 @@ test('buildFieldData derives speaker-text from the speakers it matched', () => {
   assert.deepEqual(data['speaker-s'], ['sp-andy']);
   assert.equal(data['speaker-text'], 'Andy Naselli');
 });
+
+test('cuesToRichText never ends a paragraph mid-sentence', () => {
+  const cues = [];
+  for (let i = 0; i < 20; i++) cues.push({ start: i * 2, text: `word${i} and some more words to fill the line` });
+  cues.push({ start: 50, text: 'in a one-sermon overview on January 10. For now, I would like to' });
+  cues.push({ start: 54, text: 'focus on Genesis 3.' });
+  const paras = cuesToRichText(cues).split('\n').map((p) => p.replace(/<[^>]+>/g, '').replace(/^\S+ /, ''));
+  for (const p of paras.slice(0, -1)) assert.match(p, /[.!?]["”’)]?$/);
+  assert.ok(paras.some((p) => p.startsWith('For now')));
+});
