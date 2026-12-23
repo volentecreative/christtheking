@@ -45,10 +45,16 @@ git -C "$DATA" push "$REMOTE" "HEAD:refs/heads/$BRANCH"
 if [ "${PURGE:-1}" = 1 ]; then
   FILE="gh/volentecreative/christtheking@$BRANCH/manifest.json"
   WANT=$(cat "$DATA/manifest.json")
+  # It keeps a copy per compression, and browsers ask for br or gzip: check each.
+  served() {
+    URL="https://cdn.jsdelivr.net/$FILE" WANT="$WANT" node -e '
+      Promise.all(["br", "gzip", "identity"].map((e) => fetch(process.env.URL, { headers: { "accept-encoding": e }, signal: AbortSignal.timeout(30000) }).then((r) => r.text())))
+        .then((all) => process.exit(all.every((t) => t.trim() === process.env.WANT.trim()) ? 0 : 1), () => process.exit(1))'
+  }
   for _ in $(seq 30); do
     curl -fsS --max-time 30 "https://purge.jsdelivr.net/$FILE" >/dev/null || true
     sleep 5
-    if [ "$(curl -fsS --max-time 30 "https://cdn.jsdelivr.net/$FILE" || true)" = "$WANT" ]; then echo 'jsDelivr has it.'; exit 0; fi
+    if served; then echo 'jsDelivr has it.'; exit 0; fi
     sleep 25
   done
   echo '::warning::jsDelivr still serves the last index'
