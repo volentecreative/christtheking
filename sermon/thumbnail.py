@@ -47,6 +47,8 @@ MAX_LOOK_DOWN = 0.29     # eyes down at notes
 MAX_SMILE = 0.19         # smiling or grinning
 MAX_STRETCH = 0.30       # "EEE" mouth
 MAX_JAW = 0.50           # mouth wide open
+MOUTH_WEIGHT = 2.0       # prefer lips parted mid-speech (Josh, Dec 22)
+CAMERA_WEIGHT = 1.0      # penalize eye contact with the lens (Josh, Dec 22)
 MIN_EYE_OPEN = 0.20      # lid gap / eye width of the less-open eye
 MAX_HAND_ON_FACE = 0.10
 MAX_HAND_BLUR = 20       # pixel change around a hand over one frame (smeared hand)
@@ -156,15 +158,24 @@ def load_labels():
     return [json.loads(line) for line in LABELS.read_text().splitlines() if line.strip()]
 
 
+def facing_camera(r):
+    """1 when head and eyes point straight down the lens, 0 when turned to the room."""
+    bs = r['bs']
+    eye_h = (bs['eyeLookOutLeft'] - bs['eyeLookInLeft'] - bs['eyeLookOutRight'] + bs['eyeLookInRight']) / 2
+    return max(0.0, 1 - abs(r['yaw']) / 10) * max(0.0, 1 - abs(eye_h) / 0.4)
+
+
 def score_talk(rows):
-    """Rank frames within one talk: stillness, sharpness, eyes open, eyes up (higher = better)."""
+    """Rank frames within one talk (higher = better): stillness, sharpness, eyes open, eyes up,
+    mid-speech mouth (closed reads as staring), and turned to the room, not the lens."""
     still = np.array([r['still'] for r in rows])
     sharp = np.array([r['sharp'] for r in rows])
     eyes = np.array([r.get('eye_open', 0) for r in rows])
     for r in rows:
         eyes_up = (r['bs']['eyeLookUpLeft'] + r['bs']['eyeLookUpRight']) / 2
         r['score'] = float((still > r['still']).mean() + 1.5 * (sharp < r['sharp']).mean()
-                           + 0.5 * (eyes < r.get('eye_open', 0)).mean() - 2 * r['blink'] + eyes_up)
+                           + 0.5 * (eyes < r.get('eye_open', 0)).mean() - 2 * r['blink'] + eyes_up
+                           + MOUTH_WEIGHT * min(r['jaw'], 0.3) / 0.3 - CAMERA_WEIGHT * facing_camera(r))
 
 
 def pick(path, out, skip):
