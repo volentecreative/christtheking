@@ -49,6 +49,8 @@ FACE_H = 0.21        # target face height as a share of the card
 FACE_RANGE = (0.19, 0.23)
 MAX_UPSCALE = 2.0    # most the source may be enlarged
 FACE_X = 0.68        # where the face centre sits across the card (0-1)
+MAX_SLIDE = 0.2     # most the picture may slide right when it can't pan
+MAX_FACE_X = 0.78    # furthest right the speaker moves to clear the title
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
 TITLE_SIZE_SHORT = 88   # px at 1280x720, titles of one or two lines
 TITLE_SIZE_LONG = 72    # titles of three lines
@@ -81,8 +83,8 @@ def find_face(img):
     return max(faces, key=lambda f: f[2] * f[3])[:4]
 
 
-def frame_speaker(img, face):
-    """Crop and scale so the face sits right of center, about a fifth of the frame tall."""
+def frame_speaker(img, face, face_x=FACE_X, slide=False):
+    """Crop and scale so the face sits right of center (face_x across), about a fifth of the frame tall."""
     h, w = img.shape[:2]
     if face is None:
         z, cx, top = 1.0, w / 2, 0.0
@@ -94,12 +96,12 @@ def frame_speaker(img, face):
         # than MAX_UPSCALE, so a small face in a low-resolution video doesn't go soft.
         frac = fh / h
         lo, hi = FACE_RANGE
-        z = max(FACE_H / frac, (h * W / H) * FACE_X / max(cx, 1))
+        z = max(FACE_H / frac, (h * W / H) * face_x / max(cx, 1))
         z = min(max(z, lo / frac), hi / frac, MAX_UPSCALE * h / H)
         z = max(z, 1.0)
     ch = h / z
     cw = min(w, ch * W / H)
-    x0 = float(np.clip(cx - FACE_X * cw, 0, w - cw))
+    x0 = float(np.clip(cx - face_x * cw, 0, w - cw))
     y0 = float(np.clip(top - 0.17 * ch, 0, h - ch)) if face is not None else (h - ch) / 2
     crop = img[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
     out = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LANCZOS4)
@@ -107,6 +109,17 @@ def frame_speaker(img, face):
     if face is not None:
         s = W / cw
         box = ((fx - x0) * s, (fy - y0) * s, fw * s, fh * s)
+        # Out of room to pan or zoom: slide the picture right and fill the strip it leaves on the
+        # left with a blurred stretch of its own edge, which sits under the title fade.
+        dx = int(min(face_x * W - (box[0] + box[2] / 2), MAX_SLIDE * W))
+        if slide and dx > 4:
+            fill = cv2.resize(out[:, :max(8, dx // 4)], (dx + 40, H), interpolation=cv2.INTER_LINEAR)
+            fill = cv2.GaussianBlur(fill, (0, 0), 25)
+            slid = np.concatenate([fill[:, :dx], out[:, :W - dx]], axis=1)
+            ramp = np.clip((np.arange(W) - dx) / 40.0, 0, 1)[None, :, None]   # soften the seam
+            edge = np.concatenate([fill, np.repeat(out[:, :1], W, axis=1)], axis=1)[:, :W]
+            out = (slid * ramp + edge * (1 - ramp)).astype(np.uint8)
+            box = (box[0] + dx, box[1], box[2], box[3])
     if box is not None:
         print(f'face {box[3] / H:.0%} tall, centre {(box[0] + box[2] / 2) / W:.0%} across, zoom {z:.2f}', file=sys.stderr)
     return out, box
@@ -224,22 +237,44 @@ def layout_title(title, name_top, face):
 def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
     img = cv2.imread(str(frame_path))
     face = find_face(img)
-    framed, face_box = frame_speaker(img, face)
-    base = shade(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB), face_box).convert('RGBA')
-
     title, part = split_part(title)
     title = short_title or shorten(title)
     name_line = f'{speaker}  ·  {part}' if part else speaker
+    name_font = typeset.pil_font(NAME_FONT, 38)
+    ink = name_font.getbbox(name_line, anchor='ls')
+    name_base = H - MARGIN - ink[3]
+    name_top = name_base - name_font.getmetrics()[0]
+
+    # Set the title as if the speaker weren't there (one line, then two), then move the
+    # speaker right until that layout clears the head and collar. The first layout the frame has
+    # room for wins; the text only reflows around the face if none does.
+    framed, face_box = frame_speaker(img, face)
+    chosen = None
+    if face_box is not None:
+        for n, size in ((1, TITLE_SIZE_SHORT), (2, TITLE_SIZE_SHORT)):
+            lines = split_lines(title, size, n, 0.6 * W) or split_lines(title, size, n, 0.7 * W)
+            lh = round(size * 0.98)
+            top = name_top - 18 - lh * n
+            if not lines or top < 140:
+                continue
+            width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
+            fw = face_box[2]
+            need = (MARGIN + width + 24 + 0.35 * fw + fw / 2) / W
+            for slide in (False, True):
+                f2, b2 = frame_speaker(img, face, min(max(need, FACE_X), MAX_FACE_X), slide)
+                fx, fy, fw2, fh2 = b2
+                if fx - 0.35 * fw2 >= MARGIN + width + 12 or top >= fy + 2.2 * fh2:
+                    framed, face_box, chosen = f2, b2, (size, lines, lh, top)
+                    break
+            if chosen:
+                break
+    base = shade(cv2.cvtColor(framed, cv2.COLOR_BGR2RGB), face_box).convert('RGBA')
 
     text = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
     # The name's lowest ink (descenders included) sits MARGIN above the bottom edge, and every
     # line starts its first visible stroke at MARGIN from the left.
-    name_font = typeset.pil_font(NAME_FONT, 38)
-    ink = name_font.getbbox(name_line, anchor='ls')
-    name_base = H - MARGIN - ink[3]
-    name_top = name_base - name_font.getmetrics()[0]
-    size, lines, lh, top = layout_title(title, name_top, face_box)
+    size, lines, lh, top = chosen or layout_title(title, name_top, face_box)
     title_font = typeset.pil_font(TITLE_FONT, size)
     for i, line in enumerate(lines):
         typeset.draw(d, (MARGIN - title_font.getbbox(line[0])[0], top + i * lh), line, TITLE_FONT, size, (255, 255, 255, 255))
