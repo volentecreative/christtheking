@@ -80,7 +80,7 @@ test('nothing loads until the trigger is hovered, focused, or used', async (t) =
   assert.ok(!hits.includes('/sitemap.xml'));
   await q.page.hover('#trigger');
   await q.page.waitForTimeout(100);
-  assert.deepEqual(q.log, ['cdn manifest.json', 'cdn records.json']);
+  assert.deepEqual(q.log, ['raw manifest.json', 'cdn records.json']);
   await q.page.click('#trigger');
   await q.settle();
   assert.deepEqual(await q.labels(), ['Latest sermons']);
@@ -267,6 +267,9 @@ test('jsDelivr down: GitHub serves it. Slow: whichever answers first', async (t)
   await q.type('propitiation');
   assert.deepEqual(await q.titles(), ['Hail to the King!']);
   assert.ok(q.log.includes('raw terms/p.json'));
+  q = await open(t, { raw: () => 'down' });
+  assert.ok((await q.titles()).length);
+  assert.deepEqual(q.log.slice(0, 3), ['raw manifest.json', 'cdn manifest.json', 'cdn records.json']);
   q = await open(t, { cdn: () => 6000, start: false });
   await q.page.click('#trigger');
   await q.page.waitForSelector('[vci-search="results"] a', { timeout: 15000 });

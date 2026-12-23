@@ -42,13 +42,10 @@ The list is `PRIVATE` in `site-search.js`.
 
 ## Why it is served this way
 
-jsDelivr caches a file on a branch for up to 12 hours, and tells browsers to
-keep it for 7 days. A file at a full commit SHA never changes, so it is cached
-for a year. So each publish makes two commits: the data, then a 60-byte
-`manifest.json` with the data's SHA. The client asks for the manifest past the
-browser's cache and takes everything else from that SHA. Nobody ever mixes two
-builds, a repeat visit downloads only the manifest again, and only that one small file
-can be out of date. The Action purges it after a push.
+jsDelivr can serve an old copy of a branch file for up to 12 hours, even after a
+purge. So the client reads `manifest.json` from GitHub first, which is at most 5
+minutes behind, and everything it names from jsDelivr by commit SHA, which never
+goes stale.
 
 If jsDelivr fails or takes over 4 seconds, the client gets the same file from
 raw.githubusercontent.com.
