@@ -50,7 +50,8 @@ FACE_RANGE = (0.19, 0.23)
 MAX_UPSCALE = 2.0    # most the source may be enlarged
 FACE_X = 0.68        # where the face centre sits across the card (0-1)
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
-TITLE_SIZES = range(100, 71, -4)   # largest to smallest title size, px at 1280x720
+TITLE_SIZE_SHORT = 88   # px at 1280x720, titles of one or two lines
+TITLE_SIZE_LONG = 72    # titles of three lines
 
 
 def shorten(title):
@@ -170,30 +171,54 @@ def balanced(text, size, maxw):
     return lines
 
 
-def layout_title(title, name_top, face):
-    """Largest size whose wrapped title fits the left side and keeps clear of the head and collar.
+def split_lines(text, size, n, maxw):
+    """Best split of the title into exactly n lines: the one whose widest line is narrowest.
+    None if it can't be done within maxw or would leave a lone short word on a line."""
+    from itertools import combinations
+    words = text.split()
+    if len(words) < n:
+        return None
+    best = None
+    for cuts in combinations(range(1, len(words)), n - 1):
+        b = (0,) + cuts + (len(words),)
+        lines = [' '.join(words[b[i]:b[i + 1]]) for i in range(n)]
+        if n > 1 and any(' ' not in l and len(l) < 5 for l in lines):
+            continue
+        w = max(typeset.width(l, TITLE_FONT, size) for l in lines)
+        if w <= maxw and (best is None or w < best[0]):
+            best = (w, lines)
+    return best and best[1]
 
-    Tries every size for one or two lines first; three lines only when two can't fit at any size.
+
+def layout_title(title, name_top, face):
+    """One fixed size per line count, so every card with the same number of lines matches:
+    TITLE_SIZE_SHORT for one or two lines, TITLE_SIZE_LONG for three. One line, then two, then three,
+    each tried at the normal measure and then a wider one, until the title keeps clear of the head and collar.
     """
     keep_out = None
     if face is not None:
         fx, fy, fw, fh = face
         keep_out = (fx - 0.35 * fw, fy - 0.5 * fh, fx + 1.35 * fw, fy + 2.2 * fh)   # head, beard, and collar
-    best = None
-    for max_lines, measure in ((2, 0.6), (2, 0.7), (3, 0.6)):
-        for size in TITLE_SIZES:
-            lines = balanced(title, size, measure * W)
-            lh = round(size * 0.98)
-            top = name_top - 18 - lh * len(lines)
-            width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
-            if best is None or len(lines) <= 3:
-                best = (size, lines, lh, top)
-            if len(lines) > max_lines or top < 140:
+    fallback = None
+    for n, size in ((1, TITLE_SIZE_SHORT), (2, TITLE_SIZE_SHORT), (3, TITLE_SIZE_LONG)):
+        for measure in (0.6, 0.7):
+            lines = split_lines(title, size, n, measure * W)
+            if not lines:
                 continue
+            lh = round(size * 0.98)
+            top = name_top - 18 - lh * n
+            width = max(typeset.width(l, TITLE_FONT, size) for l in lines)
+            if top < 140:
+                continue
+            fallback = fallback or (size, lines, lh, top)
             if keep_out and top < keep_out[3] and MARGIN + width > keep_out[0]:
                 continue
-            return best
-    return best
+            return size, lines, lh, top
+    if fallback:
+        return fallback
+    lines = wrap(title, TITLE_SIZE_LONG, 0.7 * W)
+    lh = round(TITLE_SIZE_LONG * 0.98)
+    return TITLE_SIZE_LONG, lines, lh, name_top - 18 - lh * len(lines)
 
 
 def card(frame_path, title, speaker, out_path, short_title=None, kind=None):
