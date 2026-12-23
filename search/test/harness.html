@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Search harness</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  [hidden] { display: none !important; }
+  .modal { display: none; position: fixed; inset: 0; background: #0006; }
+  .modal.is-visible { display: block; }
+  .dialog { max-width: 40rem; margin: 2rem auto; padding: 1rem; background: #fff; font: 15px/1.4 system-ui; }
+  [vci-search="results"] { height: 24rem; overflow-y: auto; }
+  .result { display: flex; gap: .75rem; padding: .5rem; color: inherit; text-decoration: none; }
+  .result img { width: 6rem; height: 3.4rem; object-fit: cover; }
+  .result.is-active { background: #eee; }
+  button.is-active { font-weight: 700; }
+  .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style></head>
+<body style="height: 3000px">
+<button id="trigger" type="button" vci-modal="open" vci-modal-key="search">Search</button>
+<input id="other" aria-label="Another field">
+<div class="modal" vci-modal="dialog" vci-modal-key="search"><div class="dialog" vci-modal="part">
+  <button type="button" vci-modal="close">Close</button>
+  <form><input vci-search="input" type="search" aria-label="Search"></form><button type="button" vci-search="clear" hidden>Clear</button>
+  <div>
+    <button type="button" vci-search="filter" vci-search-value="all">All</button><button type="button" vci-search="filter" vci-search-value="sermon">Sermons</button>
+    <button type="button" vci-search="filter" vci-search-value="exhortation">Exhortations</button><button type="button" vci-search="filter" vci-search-value="conference">Conference</button>
+    <button type="button" vci-search="filter" vci-search-value="resource">Resources</button><button type="button" vci-search="filter" vci-search-value="page">Pages</button>
+    <button type="button" vci-search="filter" vci-search-value="person">People</button>
+  </div>
+  <div class="status" vci-search="status" aria-live="polite"></div>
+  <div vci-search="results"></div>
+  <div vci-search="empty" hidden>No results for “<span vci-search-slot="query"></span>”</div>
+  <div vci-search="error" hidden>Search is not available right now.</div>
+  <div vci-search="templates" hidden>
+    <div vci-search-template="group"><h3 vci-search-slot="label">Label</h3><div vci-search-slot="items"></div><a vci-search-slot="see-all" href="#"><div><p>See all</p></div></a></div>
+    <a class="result" vci-search-template="result" href="#"><img vci-search-slot="image" alt=""><div><div vci-search-slot="title">Title</div><div vci-search-slot="meta">Meta</div><div vci-search-slot="snippet">Snippet</div></div></a>
+  </div>
+</div></div>
+<!--NARTHEX-->
+<script src="/site-search.js"></script>
+</body></html>
