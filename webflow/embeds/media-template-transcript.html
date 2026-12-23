@@ -490,6 +490,20 @@
         c.row.addEventListener('click', function () { synced = true; showSync(); });
       });
 
+      /* A link to a moment, /media/<slug>#t=90 (site search makes these): move
+         the playhead there without playing, and bring its section to the top. */
+      function toHash() {
+        var m = /^#t=(\d+(?:\.\d+)?)$/.exec(location.hash), at = null;
+        if (!m) return;
+        cues.forEach(function (c) { if (c.s <= +m[1] + 0.3) at = c; });
+        if (!at || !at.row.isConnected) return;
+        engine.seek(+m[1], false);
+        followed = at.row;
+        follow(at.row, true);
+      }
+      window.addEventListener('hashchange', toHash);
+      toHash();
+
       var prevRow = null, prevNow = null;
       function mark(el, name, on) { if (el) el.toggleAttribute(name, on); }
       setInterval(function () {
