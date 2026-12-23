@@ -736,14 +736,16 @@
         .then(resolve, fail).then(function () { clearTimeout(timer); });
     });
   }
-  var index = null, loading = null;
+  var index = null, loading = null, thumbs = '';
   function load() {
     if (loading) return loading;
     var stage = 'manifest';
+    if (override) thumbs = override.replace(/\/?$/, '/') + 'thumbs/';
     var get = override ? Promise.resolve(function (path) { return json(override.replace(/\/?$/, '/') + path); })
       // The branch URL is cached for days; "no-cache" makes the browser ask again.
       : either(BRANCH, 'manifest.json', { cache: 'no-cache' }).then(function (m) {
         if (!/^[0-9a-f]{40}$/.test(m.commit)) throw new Error('bad manifest');
+        thumbs = 'https://cdn.jsdelivr.net/gh/' + REPO + '@' + m.commit + '/thumbs/';
         return function (path) { return either(m.commit, path); };
       });
     loading = get.then(function (g) {
@@ -910,7 +912,12 @@
       if (img) {
         img.removeAttribute('srcset');
         img.removeAttribute('sizes');
-        if (it.image) { img.alt = ''; img.src = it.image; } else img.removeAttribute('src');
+        if (it.image) {
+          img.alt = '';
+          // The index's own small copy. The site's is full size, about 110 KB.
+          img.onerror = function () { img.onerror = null; img.src = it.image; };
+          img.src = it.thumb ? thumbs + it.thumb + '.webp' : it.image;
+        } else img.removeAttribute('src');
       }
     }
     var series = it.series && parsed && parts(it.series, parsed).matched;
@@ -1184,6 +1191,24 @@
       if (go && ready) go.click();
     }
   });
+
+  // A result links to its moment in a sermon, /media/<slug>#t=90. Put the
+  // playhead there, without playing, and that line at the top of the transcript.
+  function toMoment() {
+    var m = /^#t=(\d+(?:\.\d+)?)$/.exec(location.hash), row = null;
+    if (!m || !w.ctkPlayer) return;
+    w.ctkPlayer.seek(+m[1], { play: false });
+    d.querySelectorAll('[data-transcript="true"] a[href^="#t="]').forEach(function (a) {
+      if (parseFloat(attr(a, 'href').slice(3)) <= +m[1] + 0.3) row = a.closest('p,li') || a;
+    });
+    for (var box = row && row.parentElement; box && box !== d.body; box = box.parentElement) {
+      if (box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY)) {
+        box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        return;
+      }
+    }
+  }
+  if (d.readyState === 'complete') toMoment(); else w.addEventListener('load', toMoment);
 
   if (isOpen()) opened(); // ?modal=search opened it before this script ran
 })();

@@ -2,6 +2,7 @@
 //   records.json          every page, without transcripts
 //   terms/<letter>.json   the transcript index, split by first letter (refs.json: Scripture)
 //   sermons/<slug>.json   each transcript, [[seconds, text]]
+//   thumbs/<key>.webp     a small copy of each picture, for the results list
 // The code that reads pages and splits words is the browser's own
 // (webflow/registered/site-search.js), so the two cannot disagree.
 //
@@ -11,11 +12,12 @@
 //             and the new index is compared with it before it is written.
 // --full      fetch everything anyway. --force  write it despite a failed check.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseHTML } from 'linkedom';
+import sharp from 'sharp';
 
 const CLIENT = new URL('../webflow/registered/site-search.js', import.meta.url);
 (0, eval)(readFileSync(CLIENT, 'utf8')); // with no document it only defines globalThis.ctkSearch
@@ -109,6 +111,31 @@ export function assemble({ pages, mods, code }) {
   return files;
 }
 
+// Results show pictures 104px wide; Webflow only has them full size. A picture
+// that cannot be had keeps no thumb, and the client uses the original.
+export async function thumbnails(pages, dir, log = () => {}) {
+  mkdirSync(dir, { recursive: true });
+  const items = [...pages.values()].flatMap((p) => p.items).filter((i) => i.image), queue = [...items], keep = new Set();
+  const work = async () => {
+    for (let item; (item = queue.pop());) {
+      const key = createHash('sha256').update(item.image).digest('hex').slice(0, 16), file = join(dir, `${key}.webp`);
+      delete item.thumb;
+      try {
+        if (!existsSync(file)) {
+          const r = await fetch(item.image, { signal: AbortSignal.timeout(30000) });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          writeFileSync(file, await sharp(Buffer.from(await r.arrayBuffer())).resize(256, 144).webp({ quality: 65 }).toBuffer());
+        }
+        item.thumb = key;
+        keep.add(`${key}.webp`);
+      } catch (e) { log(`no thumbnail for ${item.url} (${e.message})`); }
+    }
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  for (const name of readdirSync(dir)) if (!keep.has(name)) rmSync(join(dir, name));
+  log(`${keep.size} thumbnails`);
+}
+
 const tally = (items) => ({
   sermons: items.filter((i) => i.url.startsWith('/media/')).length,
   transcripts: items.filter((i) => i.paras).length,
@@ -166,6 +193,7 @@ async function main() {
   const code = createHash('sha256').update(readFileSync(CLIENT)).update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 12);
   const previous = readPrevious(a.previous);
   const { pages, mods, failed } = await crawl({ site: a.site, delay: +a.delay, previous, full: a.full, code, log: console.log });
+  await thumbnails(pages, join(a.out, 'thumbs'), console.log);
   const files = assemble({ pages, mods, code });
   const { problems, now } = await check({ files, failed, previous });
   console.log(Object.entries(now).map(([k, n]) => `${n} ${k}`).join(', '));

@@ -3,11 +3,16 @@
   "private": true,
   "type": "module",
   "description": "Builds the static search index for christtheking.build.",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "node build.js",
     "test": "node --test test/*.test.js",
     "test:browser": "node --test test/*.test.mjs"
   },
-  "dependencies": { "linkedom": "0.18.15" }
+  "dependencies": {
+    "linkedom": "0.18.15",
+    "sharp": "0.34.5"
+  }
 }

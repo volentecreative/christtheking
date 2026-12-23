@@ -25,7 +25,7 @@ node build.js --out "$DATA" --previous "$DATA" "$@"
 commit() {
   git -C "$DATA" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "$1"
 }
-git -C "$DATA" add -- records.json terms sermons
+git -C "$DATA" add -- records.json terms sermons thumbs
 if git -C "$DATA" diff --cached --quiet; then
   echo 'No change.'
   exit 0

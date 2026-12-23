@@ -17,7 +17,7 @@ in the Designer.
 | `registered/reading-progress.js` | Site settings → Custom code → **Registered scripts**, as `readingProgress` (fills the gold `.navbar-progress_fill` inside the 2px `.navbar-progress` track on pages with a `[data-reading-progress]` element: Journals Template body, Beliefs, Elder Affirmation, Member Covenant; also writes "N min read" into any `[data-read-time]`) |
 | `embeds/media-template-head.html` | Media Template page → Page settings → Custom code → **Inside `<head>`** (sermon structured data: VideoObject, the church as `["Church", "Organization"]` so it's a valid video creator, breadcrumbs; then a small script that decodes Webflow's HTML-escaped CMS values and drops empty fields, which head code can't skip). The sync Worker emails if a live sermon lacks a thumbnail, YouTube ID, duration, or date, since those make critical Search Console errors. |
 | `embeds/media-template-crumbs-and-series.html` | Media Template page → the HTML Embed with class `breadcrumb-handler` (crumb filter links, series numbering, Previous / Next, active row, "All 16 →" link to the filtered series) |
-| `embeds/media-template-transcript.html` | Media Template page → the HTML Embed at the end of `.media-transcript` (timestamp rows, estimated current sentence (rounded highlight) and section-by-section follow-along while playing with a Spotify-style "Synchronize" button after the reader scrolls away, builds the YouTube player from `.video-embed[data-youtube-id]` and links up to it, search / copy / download; on tablet/phone a separate read-only preview box (`[data-transcript-preview]`) that opens the transcript as the shared bottom-sheet drawer with play/pause; a link ending in `#t=<seconds>` opens at that moment, paused) |
+| `embeds/media-template-transcript.html` | Media Template page → the HTML Embed at the end of `.media-transcript` (timestamp rows, estimated current sentence (rounded highlight) and section-by-section follow-along while playing with a Spotify-style "Synchronize" button after the reader scrolls away, builds the YouTube player from `.video-embed[data-youtube-id]` and links up to it, search / copy / download; on tablet/phone a separate read-only preview box (`[data-transcript-preview]`) that opens the transcript as the shared bottom-sheet drawer with play/pause) |
 | `embeds/jump-menu.html` | Beliefs and Elder Affirmation pages → the jump-menu script HTML Embed (active-article tracking + the mobile Contents drawer extras; the drawer itself is narthex `vci-modal="drawer"` key `toc`) |
 | `embeds/filter-toolbar.html` | Media and Study Tools pages → Page settings → Custom code → **Before `</body>`**, after the drawer helpers (toolbar state: chip row visibility, "Clear all" at 2+ filters, white-outline → gold Filters button with count badge, drawer-title count, "Sort by" value label, chip-row edge fades and drawer swipe fix, search clear button, input placeholders, ticking the checkboxes of filters that arrive in the URL; `<style>` for dropdown open animation, Type pills' checked state and focus rings) |
 | `embeds/filter-drawer-helpers.html` | Same two page footers, first block (drawer list edge fades via `[data-scroll-fade]`, drawer chip row mirrored from the toolbar via `[data-chips-mirror]`). Study Tools has two page-specific blocks before it (sidebar scroll, checkbox sync) |
@@ -355,6 +355,10 @@ from then on. In GA4 → Admin → Custom definitions, add event-scoped
 **dimensions** for `search_filter`, `result_type`, `result_title`,
 `result_path`, `result_position`, `method`, and `stage`, and a **metric** for
 `results_count`. `search_term` is built in.
+
+A sermon result links to its moment, `/media/<slug>#t=<seconds>`. On a sermon
+page the script reads that, moves the player there without playing, and scrolls the
+transcript to the line, so it has to be on those pages too.
 
 The query never goes in the page URL, because GA4's Enhanced Measurement would
 count it as a second site search.

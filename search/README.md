@@ -30,6 +30,8 @@ then, run `./publish.sh` from any clone that can push.
 - `terms/<letter>.json`: which transcript paragraphs say each word, split by first
   letter. `refs.json` is the same for Scripture references. Very common words
   are left out.
+- `thumbs/<key>.webp`: a 256px copy of each picture, about 5 KB instead of 110,
+  because Webflow makes no small version of these. Missing ones fall back to the original.
 - `sermons/<slug>.json`: one transcript, `[[seconds, text]]`, for snippets, exact
   phrases, and links to the moment (`#t=`).
 - `manifest.json`: the commit that holds the files above.
