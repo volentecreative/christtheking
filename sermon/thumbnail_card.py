@@ -51,7 +51,7 @@ MAX_UPSCALE = 2.0    # most the source may be enlarged
 FACE_X = 0.66        # default face centre across, used when no layout search runs
 ZONE_XS = (0.64, 0.69, 0.74)   # face zone: positions tried across, left first
 ZONE_Y = 0.32        # face centre down the card: about the top thirds line
-MAX_MOVE = 0.22      # most the picture moves (share of card) past what the source covers
+MAX_MOVE = 0.12      # most the picture moves (share of card) past what the source covers
 MAX_SLIDE = 0.2     # most the picture may slide right when it can't pan
 MAX_FACE_X = 0.78    # furthest right the speaker moves to clear the title
 FACE_TARGET = 0.42   # average face brightness after exposure (0-1)
@@ -141,9 +141,9 @@ def nudge(img, box, dx=0.0, dy=0.0, zoom=1.0):
     moved = cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
     cover = cv2.warpAffine(np.full((H, W), 255, np.uint8), m, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
     if cover.min() < 255:
-        soft = cv2.GaussianBlur(moved, (0, 0), 30)
+        soft = cv2.GaussianBlur(moved, (0, 0), 12).astype(np.float32)
         dist = cv2.distanceTransform((cover > 128).astype(np.uint8), cv2.DIST_L2, 5)
-        x = np.clip(dist / 240.0, 0, 1)
+        x = np.clip(dist / 110.0, 0, 1)
         ramp = x * x * (3 - 2 * x)
     if box is not None:
         bx, by, bw, bh = box
@@ -155,7 +155,14 @@ def nudge(img, box, dx=0.0, dy=0.0, zoom=1.0):
             cv2.ellipse(keep, (cx, cy + int(box[3] * 0.3)), (int(box[2] * 1.1), int(box[3] * 1.3)), 0, 0, 360, 1.0, -1)
             keep = cv2.GaussianBlur(keep, (0, 0), box[2] * 0.25)
             ramp = np.maximum(ramp, keep * (cover > 128))
-        moved = (moved * ramp[..., None] + soft * (1 - ramp[..., None])).astype(np.uint8)
+        moved = moved * ramp[..., None] + soft * (1 - ramp[..., None])
+        # Past the photo's edge the blur settles into a flat wash of the photo's own colours,
+        # so the mirrored copy never shows as streaks.
+        wash = cv2.GaussianBlur(soft, (0, 0), 90)
+        out = cv2.distanceTransform((cover <= 128).astype(np.uint8), cv2.DIST_L2, 5)
+        t = np.clip(out / 120.0, 0, 1)
+        t = (t * t * (3 - 2 * t))[..., None]
+        moved = np.clip(moved * (1 - t) + wash * t, 0, 255).astype(np.uint8)
     return moved, box
 
 
