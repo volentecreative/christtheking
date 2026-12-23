@@ -347,6 +347,8 @@ Sent with the `gtag` that `analytics.js` defines, so a visitor who opted out
 
 `search_term` is trimmed, lowercased, and cut at 100 characters; one holding an
 email address or a phone-length number is sent as `(redacted)`.
+This is the one place the site sends what a visitor types: `analytics.js` itself
+still never does.
 
 GA4 only shows custom parameters in reports once they are registered, and only
 from then on. In GA4 → Admin → Custom definitions, add event-scoped
