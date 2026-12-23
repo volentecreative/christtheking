@@ -276,7 +276,7 @@
       });
       all('.faq_item').forEach(function (f) {
         var question = textOf(f.querySelector('.faq_question'));
-        if (question) items.push({ type: 'page', faq: 1, title: question, url: path, body: [['', '', plain(f.querySelector('.faq_answer-text'))]] });
+        if (question) item.body.push([question, '', plain(f.querySelector('.faq_answer-text'))]);
       });
     }
     items.forEach(function (it) { for (var k in it) if (it[k] === '' || (Array.isArray(it[k]) && !it[k].length)) delete it[k]; });
@@ -361,6 +361,7 @@
   }
   Index.prototype.add = function (it, paras) {
     var self = this;
+    if (it.faq) return; // an older index lists questions as pages
     it.path = it.url.replace(/[?#].*$/, '');
     it.refs = [];
     var put = function (text, weight) {
@@ -684,10 +685,7 @@
       var t = Math.floor(p[0] + (end - p[0]) * Math.max(0, start) / p[1].length);
       return { parts: res.parts, url: it.url + '#t=' + Math.max(t, Math.ceil(p[0])), seconds: t };
     }
-    if (!it.body || (marks(it.title, parsed).length && hit.score >= WEIGHT.title)) {
-      if (!it.faq || !it.body) return { url: it.url };
-      return { parts: parts(it.body[0][2], parsed, SNIPPET).parts, url: it.url };
-    }
+    if (!it.body || (marks(it.title, parsed).length && hit.score >= WEIGHT.title)) return { url: it.url };
     var best = null;
     it.body.forEach(function (s) {
       [s[2], s[0]].forEach(function (text, isHead) {
@@ -902,6 +900,12 @@
   function day(iso) {
     return iso && new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
+  // /about/beliefs/member-covenant → "About › Beliefs"
+  function folders(it) {
+    return it.type !== 'page' ? '' : it.path.split('/').slice(1, -1).map(function (s) {
+      return s.replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+    }).join(' › ');
+  }
   function card(row, parsed) {
     var it = row.item, a = nodes.get(it), show = row.snippet || {};
     if (!a) {
@@ -910,6 +914,7 @@
       var pic = slot(a, 'image'), img = pic && (pic.matches('img') ? pic : pic.querySelector('img'));
       toggle(pic, it.image);
       if (img) {
+        img.classList.toggle('is-square', it.type === 'person');
         img.removeAttribute('srcset');
         img.removeAttribute('sizes');
         if (it.image) {
@@ -926,7 +931,7 @@
     // navigation cannot read #t=.
     if (show.seconds >= 0) a.setAttribute('data-player-nav', 'off'); else a.removeAttribute('data-player-nav');
     fill(a, 'title', parsed ? parts(it.title, parsed).parts : it.title);
-    fill(a, 'meta', [it.speaker || it.role, day(it.date), series && it.series, show.seconds >= 0 && 'at ' + clock(show.seconds)].filter(Boolean).join(' · '));
+    fill(a, 'meta', [it.speaker || it.role || folders(it), day(it.date), series && it.series, show.seconds >= 0 && 'at ' + clock(show.seconds)].filter(Boolean).join(' · '));
     fill(a, 'snippet', show.parts);
     return a;
   }

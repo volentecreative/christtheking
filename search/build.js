@@ -111,20 +111,20 @@ export function assemble({ pages, mods, code }) {
   return files;
 }
 
-// Results show pictures 104px wide; Webflow only has them full size. A picture
+// Results show pictures 104px wide, people square; Webflow only has them full size. A picture
 // that cannot be had keeps no thumb, and the client uses the original.
 export async function thumbnails(pages, dir, log = () => {}) {
   mkdirSync(dir, { recursive: true });
   const items = [...pages.values()].flatMap((p) => p.items).filter((i) => i.image), queue = [...items], keep = new Set();
   const work = async () => {
     for (let item; (item = queue.pop());) {
-      const key = createHash('sha256').update(item.image).digest('hex').slice(0, 16), file = join(dir, `${key}.webp`);
+      const square = item.type === 'person', key = createHash('sha256').update(item.image + (square ? ' square' : '')).digest('hex').slice(0, 16), file = join(dir, `${key}.webp`);
       delete item.thumb;
       try {
         if (!existsSync(file)) {
           const r = await fetch(item.image, { signal: AbortSignal.timeout(30000) });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          writeFileSync(file, await sharp(Buffer.from(await r.arrayBuffer())).resize(256, 144).webp({ quality: 65 }).toBuffer());
+          writeFileSync(file, await sharp(Buffer.from(await r.arrayBuffer())).resize(256, square ? 256 : 144).webp({ quality: 65 }).toBuffer());
         }
         item.thumb = key;
         keep.add(`${key}.webp`);
@@ -140,13 +140,12 @@ const tally = (items) => ({
   sermons: items.filter((i) => i.url.startsWith('/media/')).length,
   transcripts: items.filter((i) => i.paras).length,
   resources: items.filter((i) => i.type === 'resource').length,
-  pages: items.filter((i) => i.type === 'page' && !i.faq).length,
+  pages: items.filter((i) => i.type === 'page').length,
   people: items.filter((i) => i.type === 'person').length,
-  faqs: items.filter((i) => i.faq).length,
 });
 // The least a healthy index of this site has. A markup change that hides, say,
 // every transcript shows up here before it reaches a visitor.
-export const FLOOR = { sermons: 150, transcripts: 140, resources: 6, pages: 8, people: 3, faqs: 3 };
+export const FLOOR = { sermons: 150, transcripts: 140, resources: 6, pages: 8, people: 3 };
 
 // The eight words in a row that carry the most: what someone would remember.
 function distinctive(paras) {

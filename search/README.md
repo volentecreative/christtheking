@@ -36,6 +36,7 @@ then, run `./publish.sh` from any clone that can push.
   phrases, and links to the moment (`#t=`).
 - `manifest.json`: the commit that holds the files above.
 
+FAQ answers are searchable as part of the page they are on, not as results of their own.
 Pages marked noindex, `/search-staging`, and a few utility pages are left out.
 The list is `PRIVATE` in `site-search.js`.
 

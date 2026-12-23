@@ -89,6 +89,20 @@ test('nothing loads until the trigger is hovered, focused, or used', async (t) =
   assert.equal(await q.focus(), 'input');
 });
 
+test('pages: parent folders shown, questions found through their page', async (t) => {
+  const q = await open(t);
+  await q.page.click('[vci-search-value="page"]');
+  await q.settle();
+  assert.ok(!(await q.titles()).some((s) => s.endsWith('?')));
+  await q.page.click('[vci-search-value="all"]');
+  await q.type('what should i wear');
+  assert.equal((await q.titles())[0], 'Sundays');
+  assert.equal(await q.page.textContent('[vci-search="results"] [vci-search-slot="meta"]'), 'About');
+  assert.match(await q.page.textContent('[vci-search="results"] [vci-search-slot="snippet"]'), /What should I wear\? Some dress/);
+  await q.type('nasseli');
+  assert.ok(await q.page.$eval('[vci-search="results"] a', (a) => !!a.querySelector('.is-square')));
+});
+
 test('results: groups, counts, marks, empty slots, no HTML from data', async (t) => {
   const q = await open(t);
   await q.type('psalms');
@@ -98,7 +112,7 @@ test('results: groups, counts, marks, empty slots, no HTML from data', async (t)
   assert.equal(await q.page.$eval('[vci-search="results"] mark', (m) => m.className + ' ' + m.textContent), 'search_mark Psalms');
   assert.equal(await q.page.textContent('[vci-search="status"]'), '16 results for psalms');
   await q.type('what should i wear');
-  assert.ok(await q.page.$eval('[vci-search="results"] a', (a) => a.querySelector('[vci-search-slot="image"]').hidden && a.querySelector('[vci-search-slot="meta"]').hidden));
+  assert.ok(await q.page.$eval('[vci-search="results"] a', (a) => a.querySelector('[vci-search-slot="image"]').hidden));
   await q.type('brackets stay text');
   assert.deepEqual(await q.titles(), ["Love the Lord's Standard"]);
   assert.match(await q.page.textContent('[vci-search="results"] [vci-search-slot="snippet"]'), /<b>brackets<\/b> stay text/);
