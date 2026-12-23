@@ -1,0 +1,75 @@
+{
+ "version": 1,
+ "date": "2026-12-20",
+ "dir": "/Users/joshfeland/CTK Sermons/2026-12-20",
+ "sources": {
+  "cam": "/Users/joshfeland/CTK Sermons/2026-12-20/raw/Untitled CAM 1 02.mp4",
+  "slides": "/Users/joshfeland/CTK Sermons/2026-12-20/raw/Untitled CAM 2 02.mp4",
+  "mic": "/Users/joshfeland/CTK Sermons/2026-12-20/raw/Untitled MIC 1 02.wav",
+  "program": null
+ },
+ "proxy": null,
+ "stage": "review",
+ "task": null,
+ "error": null,
+ "speakers": [
+  {
+   "name": "Andy Naselli",
+   "title": "Lead Pastor"
+  },
+  {
+   "name": "Nathan Colestock",
+   "title": "Executive Pastor"
+  },
+  {
+   "name": "Cole Johnson",
+   "title": null
+  }
+ ],
+ "talks": [
+  {
+   "kind": "Exhortation",
+   "title": "Do Not Let Anyone Deceive You",
+   "speaker": "Cole Johnson",
+   "series": null,
+   "scripture": null,
+   "in": 2079.4,
+   "out": 2347.5,
+   "detected": {
+    "in": 2079.4,
+    "out": 2347.5,
+    "note": ""
+   },
+   "thumbs": [],
+   "thumb": null,
+   "card": null,
+   "output": null,
+   "transcript": null,
+   "fcpxml": null,
+   "rendered_with": null,
+   "transistor": null
+  },
+  {
+   "kind": "Sermon",
+   "title": "The Serpent-Striking Seed of the Woman",
+   "speaker": "Andy Naselli",
+   "series": "Genesis",
+   "scripture": "Genesis 3:15",
+   "in": 3899.3,
+   "out": 6020.8,
+   "detected": {
+    "in": 3899.3,
+    "out": 6020.8,
+    "note": ""
+   },
+   "thumbs": [],
+   "thumb": null,
+   "card": null,
+   "output": null,
+   "transcript": null,
+   "fcpxml": null,
+   "rendered_with": null,
+   "transistor": null
+  }
+ ]
+}
