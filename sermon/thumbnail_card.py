@@ -138,7 +138,7 @@ def nudge(img, box, dx=0.0, dy=0.0, zoom=1.0):
     if not (dx or dy or zoom != 1.0):
         return img, box
     m = np.float32([[zoom, 0, (1 - zoom) * W / 2 + dx * W], [0, zoom, (1 - zoom) * H / 2 + dy * H]])
-    moved = cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
+    moved = cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
     cover = cv2.warpAffine(np.full((H, W), 255, np.uint8), m, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
     if cover.min() < 255:
         soft = cv2.GaussianBlur(moved, (0, 0), 12).astype(np.float32)
