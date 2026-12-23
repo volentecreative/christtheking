@@ -133,37 +133,60 @@ def frame_speaker(img, face, face_x=FACE_X, slide=False, max_slide=MAX_SLIDE, fa
 
 def nudge(img, box, dx=0.0, dy=0.0, zoom=1.0):
     """Move the framed picture by (dx, dy) of the card size and zoom it about the centre.
-    Edges the picture no longer covers get a mirrored, heavily blurred fill that fades into
-    the photo, so there is never a hard line."""
+    Edges the picture no longer covers are filled by stretching the photo's own edge outward,
+    softened only along the direction it was stretched, so lines that run that way (a screen's
+    edge, wall trim) carry straight on and the fill is hard to spot."""
     if not (dx or dy or zoom != 1.0):
         return img, box
     m = np.float32([[zoom, 0, (1 - zoom) * W / 2 + dx * W], [0, zoom, (1 - zoom) * H / 2 + dy * H]])
     moved = cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
     cover = cv2.warpAffine(np.full((H, W), 255, np.uint8), m, (W, H), flags=cv2.INTER_LINEAR, borderValue=0)
-    if cover.min() < 255:
-        soft = cv2.GaussianBlur(moved, (0, 0), 12).astype(np.float32)
-        dist = cv2.distanceTransform((cover > 128).astype(np.uint8), cv2.DIST_L2, 5)
-        x = np.clip(dist / 110.0, 0, 1)
-        ramp = x * x * (3 - 2 * x)
     if box is not None:
         bx, by, bw, bh = box
         box = (bx * zoom + m[0, 2], by * zoom + m[1, 2], bw * zoom, bh * zoom)
-    if cover.min() < 255:
-        if box is not None:   # keep the head and shoulders sharp: the soft edge never reaches them
-            keep = np.zeros((H, W), np.float32)
-            cx, cy = int(box[0] + box[2] / 2), int(box[1] + box[3] / 2)
-            cv2.ellipse(keep, (cx, cy + int(box[3] * 0.3)), (int(box[2] * 1.1), int(box[3] * 1.3)), 0, 0, 360, 1.0, -1)
-            keep = cv2.GaussianBlur(keep, (0, 0), box[2] * 0.25)
-            ramp = np.maximum(ramp, keep * (cover > 128))
-        moved = moved * ramp[..., None] + soft * (1 - ramp[..., None])
-        # Past the photo's edge the blur settles into a flat wash of the photo's own colours,
-        # so the mirrored copy never shows as streaks.
-        wash = cv2.GaussianBlur(soft, (0, 0), 90)
-        out = cv2.distanceTransform((cover <= 128).astype(np.uint8), cv2.DIST_L2, 5)
-        t = np.clip(out / 120.0, 0, 1)
-        t = (t * t * (3 - 2 * t))[..., None]
-        moved = np.clip(moved * (1 - t) + wash * t, 0, 255).astype(np.uint8)
-    return moved, box
+    if cover.min() == 255:
+        return moved, box
+    f = moved.astype(np.float32)
+    inside = (cover > 128).astype(np.uint8)
+    # Fill left/right gaps with a sideways blur and top/bottom gaps with an up-down one.
+    cols, rows = inside.min(axis=0), inside.min(axis=1)
+    # Sides mirror the photo (bricks, trim and windows carry on naturally); top and bottom stretch
+    # it, since a mirror there would copy the speaker's head.
+    ih, iw = img.shape[:2]
+    padded = cv2.copyMakeBorder(img, 0, 0, iw, iw, cv2.BORDER_REFLECT)            # sideways only
+    pm = m.copy()
+    pm[0, 2] -= zoom * iw
+    mirror = cv2.warpAffine(padded, pm, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+    side = cv2.GaussianBlur(mirror, (0, 0), 4)
+    # A mirror reaching past the background would copy the speaker: past the clear space beside
+    # them it fades into a plain wash of the photo's colours.
+    out = cv2.distanceTransform(1 - inside, cv2.DIST_L2, 5)
+    if box is not None:
+        x0, x1 = m[0, 2], m[0, 2] + zoom * iw
+        clear = max(min(box[0] - box[2] * 0.9 - x0, x1 - (box[0] + box[2] * 1.9)), 1.0)
+        mw = np.clip(1 - out / (0.7 * clear), 0, 1)
+        mw = (mw * mw * (3 - 2 * mw))[..., None]
+        wash = cv2.GaussianBlur(f, (0, 0), 40)
+        side = side * mw + wash * (1 - mw)
+    updown = cv2.GaussianBlur(f, (0, 0), sigmaX=1.5, sigmaY=24)
+    gap_x = np.broadcast_to((cols == 0)[None, :], (H, W)) & (inside == 0)
+    gap_y = np.broadcast_to((rows == 0)[:, None], (H, W)) & (inside == 0)
+    wx = cv2.GaussianBlur(gap_x.astype(np.float32), (0, 0), 30)
+    wy = cv2.GaussianBlur(gap_y.astype(np.float32), (0, 0), 30)
+    tot = wx + wy
+    fill = np.where((tot > 1e-3)[..., None], (side * wx[..., None] + updown * wy[..., None]) / np.maximum(tot, 1e-3)[..., None], side)
+    # Blend from the sharp photo into the fill across a short band at the photo's edge.
+    dist = cv2.distanceTransform(inside, cv2.DIST_L2, 5)
+    x = np.clip(dist / 40.0, 0, 1)
+    ramp = np.where(inside > 0, x * x * (3 - 2 * x), 0.0)
+    if box is not None:   # keep the head and shoulders sharp
+        keep = np.zeros((H, W), np.float32)
+        cx, cy = int(box[0] + box[2] / 2), int(box[1] + box[3] / 2)
+        cv2.ellipse(keep, (cx, cy + int(box[3] * 0.3)), (int(box[2] * 1.1), int(box[3] * 1.3)), 0, 0, 360, 1.0, -1)
+        keep = cv2.GaussianBlur(keep, (0, 0), box[2] * 0.25)
+        ramp = np.maximum(ramp, keep * inside)
+    r = ramp[..., None]
+    return np.clip(f * r + fill * (1 - r), 0, 255).astype(np.uint8), box
 
 
 def place(img, face, tx, ty):
