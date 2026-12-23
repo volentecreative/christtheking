@@ -1,0 +1,56 @@
+# Rebuilds the site search index and commits it to the `search-index` branch,
+# which jsDelivr serves. Why it works this way: search/README.md.
+#
+# Late or skipped runs are fine (this repo has seen scheduled Actions start 22
+# hours late): the search itself reads pages that changed since the last build.
+name: Search index
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'   # only pages whose sitemap date moved
+    - cron: '41 9 * * 1'     # Mondays: every page, for changes that move no date (templates, speaker names)
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Read every page again'
+        type: boolean
+        default: false
+      force:
+        description: 'Publish even if the checks fail'
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [site-published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: search-index
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: search
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: search/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Build and publish
+        env:
+          FULL: ${{ inputs.full || github.event.schedule == '41 9 * * 1' }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          args=()
+          if [ "$FULL" = true ]; then args+=(--full); fi
+          if [ "$FORCE" = true ]; then args+=(--force); fi
+          ./publish.sh ${args[@]+"${args[@]}"}

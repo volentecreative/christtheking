@@ -12,6 +12,7 @@ in the Designer.
 | `redirects.csv` | Site settings → Publishing → **301 redirects**, before launch: every page in christtheking.build's sitemap (the old Subsplash site) mapped to its new home. `/give`, `/resources`, `/sermons` and `/exhortations` need no entry — the first two keep their paths, the last two already redirect. |
 | `registered/navbar-speaker-names.js` | Site settings → Custom code → **Registered scripts**, as `navbarSpeakerNames` |
 | `registered/image-sizes-fix.js` | Site settings → Custom code → **Registered scripts**, as `imageSizesFix` 1.0.0, applied site-wide in the **header** (same script The North Church runs as `tnc_image_sizes_fix`). Webflow writes `sizes="100vw"` on responsive images, so phones download the full-width variant for a 358px card; this sets `sizes` to the image's real rendered width (or its larger side for `object-fit: cover`) before the request, including CMS items added later. Only affects images that have a `srcset` — CMS images in Collection Lists usually don't, so it can't help those. **Caveat:** an image inside a shrink-to-fit wrapper (no width, only a max-width) gets its width *from* `sizes`, so it gets measured before it loads (~48px) and then locks at that size. Give the wrapper a width — 2026-11-20 the homepage JX Venue photo did this until `.location_wrap` got `width: 100%`. |
+| `registered/site-search.js` | Site settings → Custom code → **Registered scripts**, as `siteSearch`, applied site-wide in the **footer** (after narthex). The search modal: see [Site search](#site-search). |
 | `registered/scroll-to-top.js` | Site settings → Custom code → **Registered scripts**, as `scrollToTop` (drives `.scroll-to-top_button` in the footer component) |
 | `registered/reading-progress.js` | Site settings → Custom code → **Registered scripts**, as `readingProgress` (fills the gold `.navbar-progress_fill` inside the 2px `.navbar-progress` track on pages with a `[data-reading-progress]` element: Journals Template body, Beliefs, Elder Affirmation, Member Covenant; also writes "N min read" into any `[data-read-time]`) |
 | `embeds/media-template-head.html` | Media Template page → Page settings → Custom code → **Inside `<head>`** (sermon structured data: VideoObject, the church as `["Church", "Organization"]` so it's a valid video creator, breadcrumbs; then a small script that decodes Webflow's HTML-escaped CMS values and drops empty fields, which head code can't skip). The sync Worker emails if a live sermon lacks a thumbnail, YouTube ID, duration, or date, since those make critical Search Console errors. |
@@ -312,6 +313,49 @@ what is deliberately *not* there:
    **zero instances**, so the footer modal IIFE currently drives nothing and can
    be deleted rather than migrated. The Home leftover wants deleting too, but
    that is a call for whoever put it there.
+
+## Site search
+
+`registered/site-search.js` fills the search modal. There is no search service
+and no key: it reads a static index that a GitHub Action builds
+([`search/README.md`](../search/README.md)), and checks it against
+`/sitemap.xml` and `/media`, so a new sermon is searchable as soon as it is
+published. The markup
+it expects is listed at the top of the file. It sets no styles: the hooks for
+the style panel are `is-active` (selected filter, and selected or hovered
+result), `search_mark` (matched words), `[hidden]` (an empty slot, and Clear,
+empty, and error when they do not apply), and `aria-busy="true"` on the results
+while they load. Give anything that sets its own `display` a rule for
+`[hidden]`, or it stays visible.
+
+Load it the way `media-player.js` is loaded: from jsDelivr at a full commit SHA,
+with an integrity hash. To try an index that is not published, add
+`data-index="<base url>"` to the script tag.
+
+### Search events in GA4
+
+Sent with the `gtag` that `analytics.js` defines, so a visitor who opted out
+(Global Privacy Control or Do Not Track) sends nothing.
+
+| Event | Parameters | When |
+| --- | --- | --- |
+| `search_open` | `method`: `button` or `shortcut` | Each time the modal opens. A `?modal=search` link counts as `button`. |
+| `search` | `search_term`, `results_count`, `search_filter` | Once per query the visitor stops on: 1.2 seconds without typing after results show, or sooner on Enter, a selected result, or closing. At least 2 characters. The same term and filter count once per open. |
+| `search_no_results` | `search_term`, `search_filter` | Right after a `search` with no results. |
+| `search_select` | `search_term`, `search_filter`, `result_type`, `result_title`, `result_path`, `result_position` | A result is opened. `search_term` is `(none)` for the latest sermons shown before typing. Position counts from 1 across every visible result. |
+| `search_error` | `stage`: `manifest`, `records`, `shard`, or `text` | Part of the index did not load. Once per stage per open. Never reported as a search with no results. |
+
+`search_term` is trimmed, lowercased, and cut at 100 characters; one holding an
+email address or a phone-length number is sent as `(redacted)`.
+
+GA4 only shows custom parameters in reports once they are registered, and only
+from then on. In GA4 → Admin → Custom definitions, add event-scoped
+**dimensions** for `search_filter`, `result_type`, `result_title`,
+`result_path`, `result_position`, `method`, and `stage`, and a **metric** for
+`results_count`. `search_term` is built in.
+
+The query never goes in the page URL, because GA4's Enhanced Measurement would
+count it as a second site search.
 
 ## Prefixes: what is narthex's and what is not
 
