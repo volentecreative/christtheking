@@ -223,7 +223,17 @@ export async function runSync(env, { dryRun = false } = {}) {
   const needsPodcast = mediaItems.some(
     (i) => !i.fieldData['apple-podcasts-episode-url'] && Date.parse(i.fieldData.date) > recent
   );
-  const apple = needsPodcast ? await fetchApple(env.APPLE_PODCAST_ID) : [];
+  // Apple sometimes refuses Cloudflare's shared IPs (HTTP 403). Skip the
+  // podcast links for this run instead of failing the whole sync; items
+  // missing links are retried on the next run.
+  let apple = [];
+  if (needsPodcast) {
+    try {
+      apple = await fetchApple(env.APPLE_PODCAST_ID);
+    } catch (error) {
+      log(`  ! Apple skipped: ${error.message}`);
+    }
+  }
   if (!needsPodcast) log('  every item from the last 60 days has its links');
   let spotify = [];
   if (needsPodcast && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET) {
